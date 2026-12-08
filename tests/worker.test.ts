@@ -18,6 +18,7 @@ beforeEach(() => {
   d1 = createD1();
   env = {
     TOTUS_DB: d1.db,
+    TOTUS_PROOFS: {} as R2Bucket,
     ASSETS: { fetch: async () => new Response("asset") } as unknown as Fetcher,
     DISCORD_WEBHOOK_URL: WEBHOOK,
     DISCORD_ENABLED: "true",

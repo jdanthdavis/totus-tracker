@@ -5,6 +5,7 @@ import type { ScoringMode } from "../shared/types";
 import {
   BoardContext,
   myStore,
+  proofs,
   session,
   SETTINGS_KEY,
   useMe,
@@ -48,7 +49,10 @@ export function App() {
   const others = players?.filter((p) => p.id !== me?.id) ?? [];
   const other = others.find((p) => p.id === chosen) ?? (me ? undefined : others[0]);
   const board = useMemo<Board>(
-    () => (other ? { store: other.store, readOnly: true } : { store: myStore, readOnly: !me }),
+    () =>
+      other
+        ? { store: other.store, readOnly: true, playerId: other.id }
+        : { store: myStore, readOnly: !me, playerId: me?.id ?? null },
     [other?.store, me?.id],
   );
   const boardKey = other?.id ?? "mine";
@@ -61,6 +65,20 @@ export function App() {
   useEffect(() => {
     if (view === "everyone" || chosen !== null) void session.loadPlayers();
   }, [view, chosen]);
+
+  useEffect(() => {
+    if (board.playerId === null) return;
+    const load = () => {
+      if (document.visibilityState === "visible") void proofs.load(board.playerId!);
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    window.addEventListener("online", load);
+    return () => {
+      document.removeEventListener("visibilitychange", load);
+      window.removeEventListener("online", load);
+    };
+  }, [board.playerId]);
 
   const update = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 

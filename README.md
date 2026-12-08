@@ -46,8 +46,15 @@ applied.
 The Discord webhook is a Worker secret, set once from your machine with
 `npx wrangler secret put DISCORD_WEBHOOK_URL`.
 
-Names used: Worker `totus-tracker`, D1 database `totus-tracker-db`, bindings
-`TOTUS_DB` and `ASSETS`.
+Names used: Worker `totus-tracker`, D1 database `totus-tracker-db`, R2 bucket
+`totus-tracker-proofs`, bindings `TOTUS_DB`, `TOTUS_PROOFS` and `ASSETS`.
+
+The bucket must exist before the first deploy that uses it. With R2 enabled on
+the account, create it once and leave public access off:
+
+```sh
+npx wrangler r2 bucket create totus-tracker-proofs
+```
 
 To turn Discord on, set `DISCORD_ENABLED` to `"true"` in `wrangler.jsonc` and
 merge to `main`. Each player also turns on their own posts under "Settings and
@@ -61,13 +68,14 @@ People add themselves in the app. To tidy the list:
 npm run players -- list --remote
 npm run players -- add "NAME" --remote
 npm run players -- rename "OLD" "NEW" --remote
-npm run players -- remove "NAME" --remote    # also deletes their progress
+npm run players -- remove "NAME" --remote    # also deletes progress and screenshots
 ```
 
 ## Access
 
 **There are no passwords, by choice.** Anyone who can reach the site can view
-every list, pick any name and change it, add players and trigger Discord posts.
+every list, pick any name and change it, add players, upload or remove proof
+screenshots and trigger Discord posts.
 The app only offers editing for the name picked in that browser, which prevents
 accidents but not deliberate edits. Keep the site address within the group; it is
 deliberately not written in this repository.
@@ -91,12 +99,32 @@ npx wrangler d1 time-travel restore totus-tracker-db --timestamp=2026-12-08T12:0
 | `GET /api/players/:id/export` | Their full JSON backup |
 | `POST /api/players/:id/import` | Upsert every value in a backup file; deletes nothing |
 
-Writes must be sent as `application/json`. There is no whole-state overwrite. An
+| `GET`, `POST /api/players/:id/proofs` | List their screenshots; add one: the image is the body, with `?group=…&tasks=id,id` |
+| `DELETE /api/players/:id/proofs/:proofId` | Hide a screenshot |
+| `GET /api/proofs/:proofId` | The image |
+
+Writes must be sent as `application/json`, or as the image type for a screenshot. There is no whole-state overwrite. An
 edit older than the stored one is ignored, so a device syncing late cannot undo
 newer changes.
 
-D1 tables: `profiles` (one per player), `progress` (key `profile_id, task_id`)
-and `events`.
+D1 tables: `profiles` (one per player), `progress` (key `profile_id, task_id`),
+`events` and `proofs`.
+
+## Proof screenshots
+
+Each heading takes screenshots, by file, paste or drag and drop. One image can
+cover several tasks. Saving ticks the covered checkboxes; XP levels and the
+collection log count are still entered by hand. Ticking without proof still works.
+
+- The browser re-encodes each image (longest side 2560 px at most). The server
+  accepts PNG, JPEG or WebP up to 2 MB and checks the file's first bytes.
+- 1,000 per player, counting removed ones. There is no cap on the bucket as a
+  whole.
+- Removing hides a screenshot and keeps the image. Removing a player with the
+  command above deletes their images for good.
+- Uploading needs a connection, and screenshots are not available offline or
+  included in JSON backups.
+- D1 Time Travel does not restore images.
 
 ## Offline behavior
 

@@ -5,9 +5,12 @@ import { categoryPoints, formatPoints, isScoringMode } from "../shared/scoring";
 import { makeBackup, parseBackup } from "../shared/transfer";
 import type { Value, Values } from "../shared/types";
 import { announce, type Announcement } from "./discord";
+import { HttpError, json } from "./http";
+import { addProof, listProofs, proofImage, removeProof } from "./proofs";
 
 export interface Env {
   TOTUS_DB: D1Database;
+  TOTUS_PROOFS: R2Bucket;
   ASSETS: Fetcher;
   DISCORD_WEBHOOK_URL?: string;
   DISCORD_ENABLED?: string;
@@ -23,19 +26,6 @@ export interface Player {
 }
 
 type EventKind = "group_finished" | "category_complete";
-
-class HttpError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function json(body: unknown, status = 200): Response {
-  return Response.json(body, { status, headers: { "cache-control": "no-store" } });
-}
 
 /**
  * There are no passwords: whoever can reach the site can pick any player. The
@@ -271,6 +261,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (method === "POST") return addPlayer(request, env.TOTUS_DB);
   }
 
+  const image = /^\/api\/proofs\/(\d{1,9})$/.exec(pathname);
+  if (image && method === "GET") {
+    return proofImage(env.TOTUS_DB, env.TOTUS_PROOFS, Number(image[1]));
+  }
+
   const match = /^\/api\/players\/(\d{1,9})(\/.*)?$/.exec(pathname);
   if (match) {
     const player = await findPlayer(env.TOTUS_DB, Number(match[1]));
@@ -286,6 +281,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return json(makeBackup(await loadValues(env.TOTUS_DB, player.id)));
     }
     if (rest === "/import" && method === "POST") return importBackup(request, env, player);
+    if (rest === "/proofs" && method === "GET") return listProofs(env.TOTUS_DB, player.id);
+    if (rest === "/proofs" && method === "POST") {
+      return addProof(request, env.TOTUS_DB, env.TOTUS_PROOFS, player.id);
+    }
+    const proof = /^\/proofs\/(\d{1,9})$/.exec(rest);
+    if (proof && method === "DELETE") {
+      return removeProof(env.TOTUS_DB, player.id, Number(proof[1]));
+    }
   }
 
   throw new HttpError(404, "Not found");

@@ -74,7 +74,7 @@ export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props)
 export function ProofLink({ url }: { url: string }) {
   return (
     <a className="proof" href={url} target="_blank" rel="noreferrer">
-      View proof
+      Example proof
     </a>
   );
 }

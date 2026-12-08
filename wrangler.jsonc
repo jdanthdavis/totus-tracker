@@ -19,6 +19,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Proof screenshots. Private: only the Worker can read it.
+  "r2_buckets": [{ "binding": "TOTUS_PROOFS", "bucket_name": "totus-tracker-proofs" }],
   "vars": {
     "DISCORD_ENABLED": "false",
     // Scoring mode for the points total in Discord messages: tasks, hours or groups.

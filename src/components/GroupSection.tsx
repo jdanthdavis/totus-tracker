@@ -4,6 +4,7 @@ import type { Group } from "../../shared/types";
 import { useStore } from "../app/context";
 import { visibleTasks, type Filters } from "../app/filters";
 import { number } from "../app/format";
+import { Proofs } from "./Proofs";
 import { ProofLink, TaskRow } from "./TaskRow";
 
 interface Props {
@@ -26,9 +27,12 @@ export const GroupSection = memo(function GroupSection({ group, filters, context
 
   if (group.kind === "standalone") {
     return (
-      <ul className="group standalone">
-        <TaskRow task={group.children[0]} context={context} proofUrl={group.proofUrl} />
-      </ul>
+      <div className="group">
+        <ul className="standalone">
+          <TaskRow task={group.children[0]} context={context} proofUrl={group.proofUrl} />
+        </ul>
+        <Proofs group={group} />
+      </div>
     );
   }
 
@@ -55,6 +59,7 @@ export const GroupSection = memo(function GroupSection({ group, filters, context
         </button>
         {group.proofUrl && <ProofLink url={group.proofUrl} />}
       </div>
+      {expanded && <Proofs group={group} />}
       {expanded && ids && (
         <ul>
           {ids.split(" ").map((id) => (
