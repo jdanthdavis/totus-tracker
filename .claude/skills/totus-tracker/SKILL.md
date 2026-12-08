@@ -47,15 +47,15 @@ Do not reopen these unless asked.
 | `scripts/extract.py` | Spreadsheet to `src/data/totus.json`; aborts on unknown formulas |
 | `scripts/evaluate.py` | Separately evaluates the sheet's formulas into `tests/fixtures/` |
 | `shared/` | Types, rules engine, scoring, export format. Used by browser and Worker |
-| `worker/` | API (`index.ts`) and Discord posting (`discord.ts`) |
-| `src/app/` | `store.ts` (state), `sync.ts` (offline queue), `proofs.ts`, `session.ts` (who you are, other players) |
+| `worker/` | API (`index.ts`), proofs, progress writes, Discord posting |
+| `src/app/` | `store.ts` (state), `sync.ts` (unsent edit queue), `proofs.ts`, `session.ts` (who you are, other players) |
 | `src/components/` | React UI |
 | `migrations/` | D1 schema, applied in order. Never edit an applied one; add a new file |
 | `scripts/players.mjs` | List, add, rename, remove players |
 | `.github/workflows/deploy.yml` | Tests pull requests; tests, migrates and deploys `main` |
 
 Stack: Vite, React, TypeScript, plain CSS, one Cloudflare Worker with static
-assets, D1.
+assets, D1, R2.
 
 ## How it works
 
@@ -75,8 +75,8 @@ own hours rule because several formulas in the sheet are irregular. Keep the
 per task and send one at a time. The server ignores an edit older than the stored
 one and refuses to raise anything through `PUT`.
 The cache belongs to one player and is cleared when a different one is picked.
-Removed players are only flagged, so ids are never reused. A service worker lets
-the built app open offline.
+Removed players are only flagged, so ids are never reused. The app does not work
+offline, by choice; `public/sw.js` only removes the service worker it once had.
 
 **Proofs** (`worker/proofs.ts`, `src/app/proofs.ts`). Uploading is the only way
 progress goes up: the server stores the image in R2, records what it shows in
@@ -97,8 +97,12 @@ while posts are off. Points in messages use
 
 ## Working on Windows
 
-Developed on macOS. **Nothing has been run on Windows yet**, so expect to find
-problems and fix them.
+Developed on macOS; since 2026-12-08 also on Windows 11, where install, tests,
+build, local database, Worker and data extraction all work.
+
+**Tests fail with "failed to find the runner" if the folder's drive letter is
+lower case** (`c:\git\...`), which some shells and tools use. Run
+`cd C:\git\totus-tracker` (capital C) first.
 
 Needs Git, Node 24+, the GitHub CLI, and Python 3 only for re-extracting data.
 In PowerShell:
@@ -114,7 +118,8 @@ npm run dev:worker     # http://localhost:8787
 ```
 
 - Hot reload: keep `dev:worker` running and run `npm run dev` in a second terminal.
-- Discord testing only: `Copy-Item .dev.vars.example .dev.vars`.
+- Discord testing only: `Copy-Item .dev.vars.example .dev.vars`, then set
+  `DISCORD_ENABLED=true` and a test webhook in it.
 - `--remote` commands need `npx wrangler login` on this machine first.
 - Pushing changes under `.github/workflows/` needs `gh auth refresh -s workflow`.
 - Re-extracting data needs Python (`winget install Python.Python.3.14`):
@@ -157,14 +162,12 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
 
 ## TODO
 
-1. **Switch Discord on.** The owner has set the `DISCORD_WEBHOOK_URL` secret. A
-   pull request sets `DISCORD_ENABLED` to `"true"`, then each player turns posts on
-   after adding their existing progress. To test locally, `.dev.vars` needs
-   `DISCORD_ENABLED=true` and a test webhook.
-2. **Try it on a real phone and Safari.** Only desktop Chrome, including
-   phone-sized windows, has been tested.
-3. **Confirm the scoring default** with the group. "By finished groups" matches the
+1. **Try it on a real phone and Safari.** Only desktop Chrome and Edge, including
+   phone-sized windows, have been tested.
+2. **Confirm the scoring default** with the group. "By finished groups" matches the
    sheet's own TASKS counter.
+3. **Not decided:** a cap on total image storage (the R2 free tier is 10 GB),
+   protecting `main` on GitHub, and a way to upload from "Quick wins".
 
 Optional ideas, not requested:
 
@@ -177,5 +180,7 @@ Optional ideas, not requested:
 - Rules were checked against an independent evaluation of the sheet's formulas.
   Only the all-unchecked state was compared with values saved by a spreadsheet app.
 - Sync conflicts are decided by the editing device's clock.
-- A failed Discord post is retried only if that group is finished again.
+- A failed Discord post is retried only if proof is uploaded for that group again.
+- Discord is on. Anything finished while it was off, or before a player opted in,
+  is never announced.
 - Players can be added in the app but renamed or removed only by command.

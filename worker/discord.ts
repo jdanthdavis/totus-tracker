@@ -1,7 +1,7 @@
 import type { ProofType } from "../shared/proofs";
 
 export interface Screenshot {
-  bytes: Uint8Array;
+  bytes: Uint8Array<ArrayBuffer>;
   type: ProofType;
 }
 

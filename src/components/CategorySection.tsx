@@ -21,14 +21,18 @@ export const CategorySection = memo(function CategorySection({
   );
   const [open, setOpen] = useState(false);
   const searching = filters.query.trim().length > 1;
-  const expanded = open || searching;
+  // A search opens every match. Closing one lasts until the search changes.
+  const [closedFor, setClosedFor] = useState<string | null>(null);
+  const expanded = searching ? closedFor !== filters.query : open;
+  const toggle = () =>
+    searching ? setClosedFor(expanded ? filters.query : null) : setOpen(!open);
 
   if (!ids) return null;
 
   return (
     <section className="category" id={category.id}>
       <h2>
-        <button type="button" aria-expanded={expanded} onClick={() => setOpen(!open)}>
+        <button type="button" aria-expanded={expanded} onClick={toggle}>
           <span className="chevron" aria-hidden="true" />
           <span className="title">{category.name}</span>
           <span className="count">

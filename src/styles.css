@@ -35,7 +35,7 @@ h2 { margin: 0; font-size: 1.05rem; }
 h2 .title::first-letter { text-transform: uppercase; }
 a { color: var(--accent); }
 button, input, select { font: inherit; color: inherit; }
-button, select, input[type="search"], input[type="number"], input[type="password"] {
+button, select, input[type="search"], input[type="number"] {
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -47,7 +47,7 @@ button { cursor: pointer; }
 input[type="checkbox"] { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); flex: none; margin: 0; }
 small { display: block; color: var(--muted); font-size: .8rem; }
 .sync { margin: 0; color: var(--muted); font-size: .85rem; }
-.sync.unauthorized, .sync.error { color: var(--bad); }
+.sync.removed, .sync.error { color: var(--bad); }
 
 .dashboard, .settings, .category, .ranked > li, .flat {
   background: var(--panel);
