@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "totus-tracker",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "TOTUS_DB",
+      "database_name": "totus-tracker-db",
+      "database_id": "18f14df9-91bd-4fd0-99e7-ebb5451b6c48",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "vars": {
+    "DISCORD_ENABLED": "false",
+    // Scoring mode for the points total in Discord messages: tasks, hours or groups.
+    "DISCORD_SCORING_MODE": "tasks"
+  }
+  // Secrets, set with `wrangler secret put`, never committed:
+  //   DISCORD_WEBHOOK_URL
+}
