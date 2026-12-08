@@ -142,6 +142,17 @@ pip install -r scripts/requirements.txt
 npm run extract && npm test
 ```
 
+On Windows, install Python first (`winget install Python.Python.3.14`), then in
+PowerShell:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r scripts/requirements.txt
+npm run extract
+npm test
+```
+
 Several tests assert this version's counts and rows and will need updating.
 Task ids are hashes of category, group and task text. Inserted rows keep saved
 progress; a reworded task or renamed group starts unchecked.

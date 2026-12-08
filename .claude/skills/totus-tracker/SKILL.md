@@ -106,14 +106,13 @@ npm run dev:worker     # http://localhost:8787
 - Discord testing only: `Copy-Item .dev.vars.example .dev.vars`.
 - `--remote` commands need `npx wrangler login` on this machine first.
 - Pushing changes under `.github/workflows/` needs `gh auth refresh -s workflow`.
-- `npm run extract` calls `python3`, which Windows often lacks. Instead:
+- Re-extracting data needs Python (`winget install Python.Python.3.14`):
 
 ```powershell
 py -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r scripts/requirements.txt
-python scripts/extract.py
-python scripts/evaluate.py
+npm run extract
 npm test
 ```
 

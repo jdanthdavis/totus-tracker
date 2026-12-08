@@ -12,7 +12,7 @@
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
     "test": "vitest run",
     "players": "node scripts/players.mjs",
-    "extract": "python3 scripts/extract.py && python3 scripts/evaluate.py"
+    "extract": "node scripts/extract.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
