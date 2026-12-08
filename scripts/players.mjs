@@ -11,8 +11,12 @@
  * Quote names that contain spaces. Use --local for the development database.
  */
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const DATABASE = "totus-tracker-db";
+// Run Wrangler with Node directly: on Windows "npx" is a .cmd file, which
+// execFileSync cannot start without a shell.
+const WRANGLER = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
 // Same rule as shared/players.ts. Names go into SQL, so nothing else is allowed.
 const NAME_PATTERN = /^[A-Za-z0-9_-](?:[A-Za-z0-9 _-]{0,22}[A-Za-z0-9_-])?$/;
 
@@ -37,8 +41,8 @@ function query(sql) {
   let output;
   try {
     output = execFileSync(
-      "npx",
-      ["wrangler", "d1", "execute", DATABASE, target, "--json", "--command", sql],
+      process.execPath,
+      [WRANGLER, "d1", "execute", DATABASE, target, "--json", "--command", sql],
       { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
     );
   } catch (error) {
