@@ -3,7 +3,7 @@
 A web app version of the "Totus V3.0" Old School RuneScape completionist sheet
 (V3.0.1, November 2026). React and Vite in the browser, a Cloudflare Worker with
 static assets and D1 behind it. Built for a small group of friends: pick your
-name, tick off your own list and view everyone else's.
+name, add screenshots to complete your own list and view everyone else's.
 
 ## Run it locally
 
@@ -58,7 +58,7 @@ npx wrangler r2 bucket create totus-tracker-proofs
 
 To turn Discord on, set `DISCORD_ENABLED` to `"true"` in `wrangler.jsonc` and
 merge to `main`. Each player also turns on their own posts under "Settings and
-backup".
+export".
 
 ## Players
 
@@ -95,12 +95,10 @@ npx wrangler d1 time-travel restore totus-tracker-db --timestamp=2026-12-08T12:0
 | `POST /api/players` | Add a player: `{ "name": "..." }` (30 at most) |
 | `GET`, `PUT /api/players/:id` | One player; `{ "announce": true }` |
 | `GET /api/players/:id/progress` | Their stored values by task id |
-| `PUT /api/players/:id/progress/:taskId` | Set one task: `{ "value": true, "updatedAt": 1767225600000 }` |
-| `GET /api/players/:id/export` | Their full JSON backup |
-| `POST /api/players/:id/import` | Upsert every value in a backup file; deletes nothing |
-
-| `GET`, `POST /api/players/:id/proofs` | List their screenshots; add one: the image is the body, with `?group=…&tasks=id,id` |
-| `DELETE /api/players/:id/proofs/:proofId` | Hide a screenshot |
+| `PUT /api/players/:id/progress/:taskId` | Take progress away, never add it: `{ "value": false, "updatedAt": 1767225600000 }` |
+| `GET /api/players/:id/export` | Their full JSON export |
+| `GET`, `POST /api/players/:id/proofs` | List their screenshots; add one and complete what it shows: the image is the body, with `?group=…&tasks=id,id:value` |
+| `DELETE /api/players/:id/proofs/:proofId` | Hide a screenshot and take back what only it showed |
 | `GET /api/proofs/:proofId` | The image |
 
 Writes must be sent as `application/json`, or as the image type for a screenshot. There is no whole-state overwrite. An
@@ -112,9 +110,18 @@ D1 tables: `profiles` (one per player), `progress` (key `profile_id, task_id`),
 
 ## Proof screenshots
 
-Each heading takes screenshots, by file, paste or drag and drop. One image can
-cover several tasks. Saving ticks the covered checkboxes; XP levels and the
-collection log count are still entered by hand. Ticking without proof still works.
+**A screenshot is the only way to complete anything.** Each heading takes them,
+by file, paste or drag and drop. One image can cover several tasks, and nobody
+has to approve it.
+
+- Checkboxes: all start selected, except in the two headings that also hold XP
+  levels or the collection log count.
+- XP levels and the count: you state what the image shows, and each raise needs a
+  new screenshot. An image of a lower level never lowers a higher one.
+- Taking progress away needs no proof, but getting it back needs a new
+  screenshot.
+- Removing a screenshot takes back whatever no other screenshot shows.
+- The server enforces this. It cannot check what an image actually shows.
 
 - The browser re-encodes each image (longest side 2560 px at most). The server
   accepts PNG, JPEG or WebP up to 2 MB and checks the file's first bytes.
@@ -123,15 +130,14 @@ collection log count are still entered by hand. Ticking without proof still work
 - Removing hides a screenshot and keeps the image. Removing a player with the
   command above deletes their images for good.
 - Uploading needs a connection, and screenshots are not available offline or
-  included in JSON backups.
+  included in JSON exports. Exports cannot be loaded back.
 - D1 Time Travel does not restore images.
 
 ## Offline behavior
 
-Your own edits apply immediately, are cached in localStorage and queued per task. The
-queue is sent when the connection returns, and edits that undo progress go
-first so a half-synced state never looks more complete than it is. A service
-worker lets the built app open offline.
+Lists can be viewed offline from the cache, and taking progress away is queued
+and sent when the connection returns. Completing anything needs a connection. A
+service worker lets the built app open offline.
 
 ## Discord
 
@@ -144,9 +150,8 @@ rules module as the browser (`shared/rules.ts`).
   not post again.
 - Transitions are recorded while posts are off, so turning them on later does not
   replay them.
-- Imports are recorded but never posted.
-- If a post fails, its record is removed, so it can be announced only if that
-  group is edited and finished again. There is no background retry.
+- If a post fails, its record is removed, so it can be announced only if proof is
+  uploaded for that group again. There is no background retry.
 - The points total uses `DISCORD_SCORING_MODE`, not the mode picked in a browser.
 
 ## How the data was extracted

@@ -7,6 +7,7 @@ import { groupOfTask, taskById } from "../../shared/data";
 import {
   groupStats,
   isValidValue,
+  rank,
   sumStats,
   valueOf,
   type CategoryStats,
@@ -17,8 +18,6 @@ import type { Category, Group, Task, Value } from "../../shared/types";
 export interface PendingWrite {
   value: Value;
   updatedAt: number;
-  /** From a backup import: sent in bulk and never announced to Discord. */
-  bulk?: boolean;
 }
 
 export interface Snapshot {
@@ -33,7 +32,8 @@ export interface KeyValueStorage {
   setItem(key: string, value: string): void;
 }
 
-export const CACHE_KEY = "totus.cache.v1";
+// v2: progress from before proof was required must not be sent again.
+export const CACHE_KEY = "totus.cache.v2";
 
 function sanitize(raw: string | null): Snapshot {
   const snapshot: Snapshot = { owner: null, values: {}, pending: {} };
@@ -58,6 +58,7 @@ function sanitize(raw: string | null): Snapshot {
 export function createStore(storage: KeyValueStorage) {
   let state = sanitize(storage.getItem(CACHE_KEY));
   let saveFailed = false;
+  let revision = 0;
   const listeners = new Set<() => void>();
   const editListeners = new Set<() => void>();
   const groupCache = new Map<string, GroupStats>();
@@ -108,6 +109,8 @@ export function createStore(storage: KeyValueStorage) {
     getValues: () => state.values,
     getPending: () => state.pending,
     getSaveFailed: () => saveFailed,
+    /** Changes whenever the server confirms proof, to spot a pull gone stale. */
+    getRevision: () => revision,
     getGroupStats,
     getCategoryStats(category: Category): CategoryStats {
       let stats = categoryCache.get(category.id);
@@ -118,8 +121,11 @@ export function createStore(storage: KeyValueStorage) {
       return stats;
     },
 
+    /** Takes progress away. Adding it needs proof: see `confirm`. */
     set(task: Task, value: Value, now = Date.now()) {
-      if (!isValidValue(task, value) || valueOf(task, state.values) === value) return;
+      if (!isValidValue(task, value) || rank(task, value) >= rank(task, valueOf(task, state.values))) {
+        return;
+      }
       state = {
         ...state,
         values: { ...state.values, [task.id]: value },
@@ -131,16 +137,16 @@ export function createStore(storage: KeyValueStorage) {
       editListeners.forEach((listener) => listener());
     },
 
-    importValues(values: Record<string, Value>, now = Date.now()) {
+    /** Values the server changed because of a screenshot. */
+    confirm(changed: Record<string, Value>) {
+      const values = { ...state.values, ...changed };
       const pending = { ...state.pending };
-      for (const [id, value] of Object.entries(values)) {
-        pending[id] = { value, updatedAt: now, bulk: true };
-      }
-      state = { ...state, values: { ...state.values, ...values }, pending };
-      invalidateAll();
+      for (const id of Object.keys(changed)) delete pending[id];
+      state = { ...state, values, pending };
+      revision += 1;
+      Object.keys(changed).forEach(invalidate);
       save();
       emit();
-      editListeners.forEach((listener) => listener());
     },
 
     /** The server acknowledged `sent`. Newer local edits stay queued. */

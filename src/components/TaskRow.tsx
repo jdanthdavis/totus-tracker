@@ -1,6 +1,6 @@
 import { memo, useId } from "react";
-import { earnedHours, isComplete, MAX_NUMBER } from "../../shared/rules";
-import type { Task } from "../../shared/types";
+import { earnedHours, isComplete, rank } from "../../shared/rules";
+import type { Task, Value } from "../../shared/types";
 import { useBoard, useStore } from "../app/context";
 import { number } from "../app/format";
 
@@ -25,6 +25,20 @@ export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props)
   const { store, readOnly } = useBoard();
   const value = useStore((s) => s.getValue(task));
   const done = isComplete(task, value);
+  // Rows only take progress away; adding it is done by uploading proof.
+  const locked = readOnly || rank(task, value) <= 0;
+  const hint = !readOnly && !done ? "Add a screenshot under its heading to complete this" : undefined;
+  const lower = (next: Value) => {
+    if (window.confirm("Take this back? Completing it again needs a new screenshot.")) {
+      store.set(task, next);
+    }
+  };
+  const lowerNumber = (input: HTMLInputElement) => {
+    const next = Number(input.value || 0);
+    if (Number.isInteger(next) && next >= 0 && next < (value as number)) lower(next);
+    // Shows the stored count again if the change was refused.
+    input.value = String(store.getValue(task));
+  };
 
   return (
     <li className={`task${done ? " done" : ""}`}>
@@ -32,9 +46,10 @@ export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props)
         <input
           id={id}
           type="checkbox"
-          disabled={readOnly}
+          disabled={locked}
+          title={hint}
           checked={value === true}
-          onChange={(e) => store.set(task, e.target.checked)}
+          onChange={() => lower(false)}
         />
       )}
       <label htmlFor={id}>
@@ -44,24 +59,27 @@ export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props)
       {task.type === "number" && (
         <span className="field">
           <input
+            key={String(value)}
             id={id}
             type="number"
-            disabled={readOnly}
+            disabled={locked}
+            title={hint}
             inputMode="numeric"
             min={0}
-            max={MAX_NUMBER}
             step={1}
-            value={value === 0 ? "" : String(value)}
-            placeholder="0"
-            onChange={(e) => store.set(task, e.target.value === "" ? 0 : Number(e.target.value))}
+            defaultValue={String(value)}
+            onBlur={(e) => lowerNumber(e.target)}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
           />
           <span>/ {task.target}</span>
         </span>
       )}
       {task.type === "dropdown" && (
-        <select id={id} disabled={readOnly} value={String(value)} onChange={(e) => store.set(task, e.target.value)}>
-          {task.options.map((option) => (
-            <option key={option}>{option}</option>
+        <select id={id} disabled={locked} title={hint} value={String(value)} onChange={(e) => lower(e.target.value)}>
+          {task.options.map((option, i) => (
+            <option key={option} disabled={i > rank(task, value)}>
+              {option}
+            </option>
           ))}
         </select>
       )}

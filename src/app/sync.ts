@@ -1,7 +1,4 @@
 /** Sends queued writes one task at a time, then pulls the server's state. */
-import { taskById } from "../../shared/data";
-import { isComplete } from "../../shared/rules";
-import { makeBackup } from "../../shared/transfer";
 import type { Value } from "../../shared/types";
 import type { PendingWrite, Store } from "./store";
 
@@ -59,28 +56,7 @@ export function createSync(
     return response;
   }
 
-  async function sendImports() {
-    const bulk = Object.entries(store.getPending()).filter(([, write]) => write.bulk);
-    if (!bulk.length) return;
-    const body = {
-      ...makeBackup({}),
-      values: Object.fromEntries(bulk.map(([id, write]) => [id, write.value])),
-      updatedAt: Math.max(...bulk.map(([, write]) => write.updatedAt)),
-    };
-    const response = await call("/import", { method: "POST", body: JSON.stringify(body) });
-    if (!response.ok) throw new SyncError("error");
-    for (const [id, write] of bulk) store.acknowledge(id, write);
-  }
-
-  /**
-   * Writes that undo progress go first. The server therefore never sees a
-   * combination more complete than the final one, which would announce a group
-   * that is not really finished.
-   */
-  function nextWrite(): [string, PendingWrite] | undefined {
-    const queue = Object.entries(store.getPending()).filter(([, write]) => !write.bulk);
-    return queue.find(([id, write]) => !isComplete(taskById.get(id)!, write.value)) ?? queue[0];
-  }
+  const nextWrite = (): [string, PendingWrite] | undefined => Object.entries(store.getPending())[0];
 
   async function sendEdits() {
     for (let next = nextWrite(); next; next = nextWrite()) {
@@ -122,12 +98,17 @@ export function createSync(
         await identify();
         identified = player;
       }
-      await sendImports();
       await sendEdits();
       if (pullWanted) {
+        const revision = store.getRevision();
         const response = await call("/progress");
         if (!response.ok) throw new SyncError("error");
         const body = (await response.json()) as { values: Record<string, unknown> };
+        // An upload finished meanwhile, so this answer may predate it.
+        if (store.getRevision() !== revision) {
+          again = true;
+          continue;
+        }
         store.replaceFromServer(body.values);
         pullWanted = false;
       }
@@ -168,7 +149,7 @@ export function createSync(
 
   /** Turns this player's Discord posts on or off. Needs a connection. */
   async function setAnnounce(announce: boolean): Promise<boolean> {
-    // Anything already ticked must reach the server first, or it would be posted.
+    // Unsent changes go first.
     await sync();
     if (status !== "synced") return false;
     try {

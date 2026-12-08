@@ -1,6 +1,6 @@
-import { useState, useSyncExternalStore, type ChangeEvent } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { SCORING_MODES, isScoringMode } from "../../shared/scoring";
-import { makeBackup, parseBackup } from "../../shared/transfer";
+import { makeBackup } from "../../shared/transfer";
 import type { ScoringMode } from "../../shared/types";
 import { forgetPlayer, myStore, sync, useBoard, useMe, useMine } from "../app/context";
 import type { SyncStatus } from "../app/sync";
@@ -27,7 +27,7 @@ export function SyncBadge() {
 }
 
 export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: ScoringMode) => void }) {
-  const { store, readOnly } = useBoard();
+  const { store } = useBoard();
   const me = useMe();
   const [message, setMessage] = useState("");
 
@@ -56,26 +56,9 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
 
-  const importFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target;
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const { values, skipped } = parseBackup(JSON.parse(await file.text()));
-      const count = Object.keys(values).length;
-      if (window.confirm(`Replace your progress for ${count} tasks with the values in this file?`)) {
-        store.importValues(values);
-        setMessage(`Imported ${count} tasks${skipped ? `, skipped ${skipped} unrecognized` : ""}.`);
-      }
-    } catch {
-      setMessage("That file is not a Totus progress backup.");
-    }
-    input.value = "";
-  };
-
   return (
     <details className="settings">
-      <summary>Settings and backup</summary>
+      <summary>Settings and export</summary>
       <label>
         Points calculation
         <select
@@ -93,12 +76,6 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
         <button type="button" onClick={exportFile}>
           Export JSON
         </button>
-        {!readOnly && (
-          <label>
-            Import JSON
-            <input type="file" accept="application/json,.json" onChange={importFile} />
-          </label>
-        )}
       </div>
       {me && (
         <>
@@ -108,7 +85,7 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
               checked={me.announce}
               onChange={(e) => void announce(e.target.checked)}
             />
-            Post my milestones to Discord (leave off while ticking what you have already done)
+            Post my milestones to Discord (leave off while adding what you have already done)
           </label>
           <div className="row">
             <span>You are {me.name}.</span>

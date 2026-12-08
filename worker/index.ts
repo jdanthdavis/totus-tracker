@@ -1,11 +1,10 @@
-import { categories, categoryOfGroup, groupOfTask, groups, taskById } from "../shared/data";
+import { taskById } from "../shared/data";
 import { MAX_PLAYERS, NAME_PATTERN } from "../shared/players";
-import { categoryStats, groupStats, isCategoryComplete, isValidValue } from "../shared/rules";
-import { categoryPoints, formatPoints, isScoringMode } from "../shared/scoring";
-import { makeBackup, parseBackup } from "../shared/transfer";
-import type { Value, Values } from "../shared/types";
-import { announce, type Announcement } from "./discord";
+import { isValidValue, rank, valueOf } from "../shared/rules";
+import { makeBackup } from "../shared/transfer";
+import type { Value } from "../shared/types";
 import { HttpError, json } from "./http";
+import { editTime, loadValues } from "./progress";
 import { addProof, listProofs, proofImage, removeProof } from "./proofs";
 
 export interface Env {
@@ -24,8 +23,6 @@ export interface Player {
   name: string;
   announce: boolean;
 }
-
-type EventKind = "group_finished" | "category_complete";
 
 /**
  * There are no passwords: whoever can reach the site can pick any player. The
@@ -60,55 +57,15 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
   throw new HttpError(400, "Expected a JSON object");
 }
 
-/** Client edit time, used so a late offline sync cannot undo a newer edit. */
-function editTime(input: unknown): number {
-  const now = Date.now();
-  return Number.isInteger(input) && (input as number) > 0 ? Math.min(input as number, now) : now;
-}
-
-async function loadValues(db: D1Database, playerId: number): Promise<Record<string, Value>> {
-  const { results } = await db
-    .prepare("SELECT task_id, value FROM progress WHERE profile_id = ?1")
-    .bind(playerId)
-    .all<{ task_id: string; value: string }>();
-  return Object.fromEntries(results.map((r) => [r.task_id, JSON.parse(r.value) as Value]));
-}
-
-const UPSERT_TAIL = `ON CONFLICT (profile_id, task_id) DO UPDATE
-  SET value = excluded.value, updated_at = excluded.updated_at
-  WHERE excluded.updated_at >= progress.updated_at`;
-
-/** Records a transition and returns its id, or null if it was recorded before. */
-async function claim(
-  db: D1Database,
-  playerId: number,
-  kind: EventKind,
-  refId: string,
-): Promise<number | null> {
-  const row = await db
-    .prepare(
-      `INSERT OR IGNORE INTO events (profile_id, kind, ref_id, created_at)
-       VALUES (?1, ?2, ?3, ?4) RETURNING id`,
-    )
-    .bind(playerId, kind, refId, Date.now())
-    .first<{ id: number }>();
-  return row?.id ?? null;
-}
-
-function totalPoints(values: Values, env: Env): string {
-  const mode = isScoringMode(env.DISCORD_SCORING_MODE) ? env.DISCORD_SCORING_MODE : "tasks";
-  const total = categories.reduce(
-    (sum, c) => sum + categoryPoints(c.points, categoryStats(c, values), mode),
-    0,
-  );
-  return formatPoints(total);
-}
-
+/**
+ * Only takes progress away. Completing or raising a value happens by uploading
+ * proof; such a request is answered with what is stored, which puts an
+ * out-of-date browser right.
+ */
 async function putTask(
   request: Request,
-  env: Env,
-  ctx: ExecutionContext,
-  player: Player,
+  db: D1Database,
+  playerId: number,
   taskId: string,
 ): Promise<Response> {
   const task = taskById.get(taskId);
@@ -116,92 +73,22 @@ async function putTask(
   const body = await readJson(request);
   if (!isValidValue(task, body.value)) throw new HttpError(400, "Invalid value for this task");
 
-  const db = env.TOTUS_DB;
-  const updatedAt = editTime(body.updatedAt);
+  const current = valueOf(task, await loadValues(db, playerId));
+  if (rank(task, body.value) > rank(task, current)) {
+    return json({ taskId, value: current, applied: false });
+  }
   const write = await db
     .prepare(
       `INSERT INTO progress (profile_id, task_id, value, updated_at) VALUES (?1, ?2, ?3, ?4)
-       ${UPSERT_TAIL}`,
+       ON CONFLICT (profile_id, task_id) DO UPDATE
+       SET value = excluded.value, updated_at = excluded.updated_at
+       WHERE excluded.updated_at >= progress.updated_at`,
     )
-    .bind(player.id, taskId, JSON.stringify(body.value), updatedAt)
+    .bind(playerId, taskId, JSON.stringify(body.value), editTime(body.updatedAt))
     .run();
 
-  const values = await loadValues(db, player.id);
-  const group = groupOfTask.get(taskId)!;
-  const category = categoryOfGroup.get(group.id)!;
-  const found: Announcement[] = [];
-
-  if (groupStats(group, values).finished) {
-    const eventId = await claim(db, player.id, "group_finished", group.id);
-    if (eventId !== null) {
-      found.push({
-        eventId,
-        content: `**${player.name}** finished a group: ${group.title}\nCategory: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
-      });
-    }
-  }
-  if (isCategoryComplete(categoryStats(category, values))) {
-    const eventId = await claim(db, player.id, "category_complete", category.id);
-    if (eventId !== null) {
-      found.push({
-        eventId,
-        content: `**${player.name}** completed a category: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
-      });
-    }
-  }
-
-  const posting = env.DISCORD_ENABLED === "true" && player.announce;
-  if (found.length && posting && env.DISCORD_WEBHOOK_URL) {
-    ctx.waitUntil(announce(db, env.DISCORD_WEBHOOK_URL, found));
-  }
-
-  return json({ taskId, value: values[taskId], applied: write.meta.changes > 0 });
-}
-
-/**
- * Upserts each value in the file; never deletes. Bulk loads are recorded as
- * events but not posted, so restoring a backup cannot flood the channel.
- */
-async function importBackup(request: Request, env: Env, player: Player): Promise<Response> {
-  const body = await readJson(request);
-  let parsed: ReturnType<typeof parseBackup>;
-  try {
-    parsed = parseBackup(body);
-  } catch (error) {
-    throw new HttpError(400, (error as Error).message);
-  }
-
-  const db = env.TOTUS_DB;
-  const rows = Object.entries(parsed.values).map(([id, value]) => [id, JSON.stringify(value)]);
-  await db
-    .prepare(
-      `INSERT INTO progress (profile_id, task_id, value, updated_at)
-       SELECT ?1, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), ?3
-       FROM json_each(?2) AS j WHERE true
-       ${UPSERT_TAIL}`,
-    )
-    .bind(player.id, JSON.stringify(rows), editTime(body.updatedAt))
-    .run();
-
-  const values = await loadValues(db, player.id);
-  const transitions: [EventKind, string][] = [
-    ...groups
-      .filter((g) => groupStats(g, values).finished)
-      .map((g): [EventKind, string] => ["group_finished", g.id]),
-    ...categories
-      .filter((c) => isCategoryComplete(categoryStats(c, values)))
-      .map((c): [EventKind, string] => ["category_complete", c.id]),
-  ];
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO events (profile_id, kind, ref_id, created_at)
-       SELECT ?1, json_extract(j.value, '$[0]'), json_extract(j.value, '$[1]'), ?3
-       FROM json_each(?2) AS j`,
-    )
-    .bind(player.id, JSON.stringify(transitions), Date.now())
-    .run();
-
-  return json({ imported: rows.length, skipped: parsed.skipped });
+  const stored: Value = valueOf(task, await loadValues(db, playerId));
+  return json({ taskId, value: stored, applied: write.meta.changes > 0 });
 }
 
 /** Everyone's progress. */
@@ -276,14 +163,13 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return json({ values: await loadValues(env.TOTUS_DB, player.id) });
     }
     const single = /^\/progress\/([\w-]+)$/.exec(rest);
-    if (single && method === "PUT") return putTask(request, env, ctx, player, single[1]);
+    if (single && method === "PUT") return putTask(request, env.TOTUS_DB, player.id, single[1]);
     if (rest === "/export" && method === "GET") {
       return json(makeBackup(await loadValues(env.TOTUS_DB, player.id)));
     }
-    if (rest === "/import" && method === "POST") return importBackup(request, env, player);
     if (rest === "/proofs" && method === "GET") return listProofs(env.TOTUS_DB, player.id);
     if (rest === "/proofs" && method === "POST") {
-      return addProof(request, env.TOTUS_DB, env.TOTUS_PROOFS, player.id);
+      return addProof(request, env, ctx, player);
     }
     const proof = /^\/proofs\/(\d{1,9})$/.exec(rest);
     if (proof && method === "DELETE") {

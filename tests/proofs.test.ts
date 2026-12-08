@@ -1,11 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { groups } from "../shared/data";
 import { MAX_PROOF_BYTES, MAX_PROOFS_PER_PLAYER, sniffImage } from "../shared/proofs";
 import { createProofs } from "../src/app/proofs";
 import worker, { type Env } from "../worker/index";
 import { createD1 } from "./d1";
-import { groupAt } from "./helpers";
-
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+import { fakeBucket, groupAt, PNG, taskAt } from "./helpers";
 const group = groupAt(9);
 const [first, second] = group.children;
 
@@ -16,17 +15,15 @@ let stored: Map<string, Uint8Array>;
 beforeEach(() => {
   d1 = createD1();
   d1.query("INSERT INTO profiles (id, name, created_at) VALUES (2, 'Bob', 0)");
-  stored = new Map();
-  const bucket = {
-    put: async (key: string, value: Uint8Array) => void stored.set(key, value),
-    get: async (key: string) => (stored.has(key) ? { body: stored.get(key) } : null),
-    delete: async (key: string) => void stored.delete(key),
-  };
-  env = { TOTUS_DB: d1.db, TOTUS_PROOFS: bucket as unknown as R2Bucket, ASSETS: {} as Fetcher };
+  const fake = fakeBucket();
+  stored = fake.stored;
+  env = { TOTUS_DB: d1.db, TOTUS_PROOFS: fake.bucket, ASSETS: {} as Fetcher };
 });
 
 const call = (path: string, init?: RequestInit) =>
-  worker.fetch(new Request(`https://tracker.test${path}`, init), env, {} as ExecutionContext);
+  worker.fetch(new Request(`https://tracker.test${path}`, init), env, {
+    waitUntil: () => {},
+  } as unknown as ExecutionContext);
 
 const upload = (
   { player = 1, groupId = group.id, tasks = [first.id], type = "image/png", body = PNG } = {},
@@ -65,8 +62,20 @@ describe("proof API", () => {
     expect(new Uint8Array(await image.arrayBuffer())).toEqual(PNG);
   });
 
-  it("does not tick anything by itself", async () => {
-    await upload();
+  it("completes exactly what the screenshot shows", async () => {
+    const response = await upload({ tasks: [first.id, second.id] });
+    expect(await response.json()).toMatchObject({ values: { [first.id]: true, [second.id]: true } });
+    expect(d1.query("SELECT task_id FROM progress")).toHaveLength(2);
+  });
+
+  it.each([
+    ["a count without a number", taskAt(1058).id],
+    ["a count of zero", `${taskAt(1058).id}:0`],
+    ["a level that does not exist", `${taskAt(1164).id}:15M`],
+    ["a checkbox with a value", `${first.id}:true`],
+  ])("refuses %s", async (_name, claim) => {
+    const owner = groups.find((g) => g.children.some((t) => claim.startsWith(t.id)))!;
+    expect((await upload({ groupId: owner.id, tasks: [claim] })).status).toBe(400);
     expect(d1.query("SELECT * FROM progress")).toEqual([]);
   });
 
@@ -120,15 +129,17 @@ describe("proofs in the browser", () => {
     const proofs = api();
     await proofs.load(1);
     const other = proofs.forGroup(1, groupAt(18).id);
-    expect(await proofs.upload(1, group.id, [first.id], image)).toBeNull();
+    expect(await proofs.upload(1, group.id, [first.id], image)).toEqual({
+      values: { [first.id]: true },
+    });
     expect(proofs.forGroup(1, group.id)).toHaveLength(1);
     expect(proofs.forGroup(1, group.id)).toBe(proofs.forGroup(1, group.id));
     expect(proofs.forGroup(1, groupAt(18).id)).toEqual(other);
-    expect(await proofs.remove(1, 1)).toBeNull();
+    expect(await proofs.remove(1, 1)).toEqual({ values: { [first.id]: false } });
     expect(proofs.forGroup(1, group.id)).toEqual([]);
   });
 
   it("reports why an upload failed", async () => {
-    expect(await api().upload(99, group.id, [first.id], image)).toBe("No such player");
+    expect(await api().upload(99, group.id, [first.id], image)).toEqual({ error: "No such player" });
   });
 });

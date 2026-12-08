@@ -34,8 +34,8 @@ Do not reopen these unless asked.
   toggles. The original author's formula is unknown.
 - The broken sparklines in the sheet and their target numbers are not used.
 - Discord posts for groups and categories only, never single tasks.
-- Completion is to require an uploaded screenshot (not enforced yet, see TODO).
-  One screenshot can cover several tasks. No approval step. Screenshots only.
+- Completing anything requires an uploaded screenshot. One screenshot can cover
+  several tasks. No approval step. Screenshots only.
 
 ## Layout
 
@@ -44,9 +44,9 @@ Do not reopen these unless asked.
 | `data/totus.xlsx` | The source spreadsheet |
 | `scripts/extract.py` | Spreadsheet to `src/data/totus.json`; aborts on unknown formulas |
 | `scripts/evaluate.py` | Separately evaluates the sheet's formulas into `tests/fixtures/` |
-| `shared/` | Types, rules engine, scoring, backup format. Used by browser and Worker |
+| `shared/` | Types, rules engine, scoring, export format. Used by browser and Worker |
 | `worker/` | API (`index.ts`) and Discord posting (`discord.ts`) |
-| `src/app/` | `store.ts` (state), `sync.ts` (offline queue), `session.ts` (who you are, other players) |
+| `src/app/` | `store.ts` (state), `sync.ts` (offline queue), `proofs.ts`, `session.ts` (who you are, other players) |
 | `src/components/` | React UI |
 | `migrations/` | D1 schema, applied in order. Never edit an applied one; add a new file |
 | `scripts/players.mjs` | List, add, rename, remove players |
@@ -69,17 +69,20 @@ own hours rule because several formulas in the sheet are irregular. Keep the
 `+ 1e-9` in `xpHours`; without it some skills come out an hour short at 200M.
 
 **Players and sync.** The browser stores the picked player id in `localStorage`
-(`totus.player`). Edits apply at once, queue per task and send one at a time,
-undo-type writes first. The server ignores an edit older than the stored one.
+(`totus.player`). Rows only take progress away; those edits apply at once, queue
+per task and send one at a time. The server ignores an edit older than the stored
+one and refuses to raise anything through `PUT`.
 The cache belongs to one player and is cleared when a different one is picked.
 Removed players are only flagged, so ids are never reused. A service worker lets
 the built app open offline.
 
-**Proofs** (`worker/proofs.ts`, `src/app/proofs.ts`). Images live in R2, rows in
-the `proofs` table. Removing one only hides it. See the README for limits.
+**Proofs** (`worker/proofs.ts`, `src/app/proofs.ts`). Uploading is the only way
+progress goes up: the server stores the image in R2, records what it shows in
+`proofs.proven` and writes the progress itself. Removing one hides it and takes
+back what no other shows. See the README for limits.
 
 **API.** `GET/POST /api/players`; `GET/PUT /api/players/:id`;
-`/api/players/:id/progress[/:taskId]`, `/export`, `/import`,
+`/api/players/:id/progress[/:taskId]`, `/export`,
 `/proofs[/:proofId]`; `GET /api/proofs/:proofId` for the image. Writes must be
 `application/json` (or an image type for uploads), which blocks forged cross-site requests. There is no
 whole-state overwrite. An unknown or removed player returns 410.
@@ -87,7 +90,7 @@ whole-state overwrite. An unknown or removed player returns 410.
 **Discord.** Posts need all of: `DISCORD_ENABLED` is `"true"` in
 `wrangler.jsonc`, the `DISCORD_WEBHOOK_URL` secret exists, and the player has
 turned posts on. Each transition is recorded once per player in `events`, also
-while posts are off. Imports never post. Points in messages use
+while posts are off. Points in messages use
 `DISCORD_SCORING_MODE`.
 
 ## Working on Windows
@@ -153,11 +156,6 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
 
 ## TODO
 
-0. **Require proof.** Once the owner has tried uploading: no manual ticks (XP and
-   collection log values need a screenshot to go up), unticking stays free,
-   removing a task's only screenshot makes it incomplete, remove JSON import, and
-   wipe `progress` and `events` by migration (keep players). The owner said the
-   production data was test data on 2026-12-08; confirm again before merging.
 1. **Discord setup.** Off today. First the owner decides what pings:
    - a. every finished group and category (what the code does now)
    - b. categories plus every 10 groups finished (Claude's suggestion, quieter)
@@ -167,7 +165,7 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
    constraint, so a new kind needs a migration. Then the owner creates a webhook
    and runs `npx wrangler secret put DISCORD_WEBHOOK_URL` themselves, a pull
    request sets `DISCORD_ENABLED` to `"true"`, and each player turns posts on
-   after entering their existing progress.
+   after adding their existing progress.
 2. **Try it on a real phone and Safari.** Only desktop Chrome, including
    phone-sized windows, has been tested.
 3. **Confirm the scoring default** with the group. "By finished groups" matches the
