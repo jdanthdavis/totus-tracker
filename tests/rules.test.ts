@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { categories, groups, tasks } from "../shared/data";
 import { categoryStats, groupStats, xpHours } from "../shared/rules";
 import { categoryPoints } from "../shared/scoring";
-import { makeBackup, parseBackup } from "../shared/transfer";
+import { makeBackup } from "../shared/transfer";
 import type { DropdownTask } from "../shared/types";
 import { allDone, groupAt, taskAt } from "./helpers";
 
@@ -165,20 +165,11 @@ describe("scoring", () => {
   });
 });
 
-describe("backup format", () => {
-  it("round-trips a full snapshot and skips junk", () => {
+describe("export format", () => {
+  it("holds a value for every task", () => {
     const first = tasks[0];
     const backup = makeBackup({ [first.id]: true });
     expect(Object.keys(backup.values)).toHaveLength(1106);
-    backup.values.t_unknown = true;
-    backup.values[taskAt(1058).id] = -1;
-    const parsed = parseBackup(JSON.parse(JSON.stringify(backup)));
-    expect(parsed.skipped).toBe(2);
-    expect(parsed.values[first.id]).toBe(true);
-  });
-
-  it("rejects other files", () => {
-    expect(() => parseBackup({ values: {} })).toThrow();
-    expect(() => parseBackup(null)).toThrow();
+    expect(backup.values[first.id]).toBe(true);
   });
 });

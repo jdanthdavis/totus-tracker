@@ -22,6 +22,13 @@ export function valueOf(task: Task, values: Values): Value {
   return isValidValue(task, value) ? value : defaultValue(task);
 }
 
+/** How far along a value is, so that raising and lowering can be told apart. */
+export function rank(task: Task, value: Value): number {
+  if (task.type === "checkbox") return value === true ? 1 : 0;
+  if (task.type === "number") return value as number;
+  return task.options.indexOf(value as string);
+}
+
 export function isComplete(task: Task, value: Value): boolean {
   if (task.type === "checkbox") return value === true;
   if (task.type === "number") return value === task.target;

@@ -3,7 +3,7 @@ import { defaultFilters, visibleGroups } from "../src/app/filters";
 import { createSession } from "../src/app/session";
 import { createStore } from "../src/app/store";
 import { createSync } from "../src/app/sync";
-import { allDone, groupAt, taskAt } from "./helpers";
+import { groupAt, taskAt } from "./helpers";
 
 function memory() {
   const map = new Map<string, string>();
@@ -43,15 +43,22 @@ describe("store", () => {
     const store = createStore(storage);
     const other = store.getGroupStats(groupAt(18));
     const before = store.getGroupStats(groupAt(9));
-    store.set(a, true);
+    store.confirm({ [a.id]: true });
     expect(store.getGroupStats(groupAt(9))).not.toBe(before);
     expect(store.getGroupStats(groupAt(18))).toBe(other);
     expect(createStore(storage).getValue(a)).toBe(true);
   });
 
+  it("only takes progress away by itself", () => {
+    const store = createStore(memory());
+    store.set(a, true);
+    expect(store.getValue(a)).toBe(false);
+    expect(store.getPending()).toEqual({});
+  });
+
   it("survives a corrupt cache", () => {
     const storage = memory();
-    storage.setItem("totus.cache.v1", "{nope");
+    storage.setItem("totus.cache.v2", "{nope");
     expect(createStore(storage).getValue(a)).toBe(false);
   });
 });
@@ -73,51 +80,51 @@ describe("session", () => {
   });
 });
 
+/** A store whose tasks were completed by proof, ready to be taken back. */
+function proven(...tasks: (typeof a)[]) {
+  const store = createStore(memory());
+  store.confirm(Object.fromEntries(tasks.map((t) => [t.id, true])));
+  return store;
+}
+
 describe("sync", () => {
   it("keeps edits while offline and sends them on reconnect", async () => {
-    const store = createStore(memory());
+    const store = proven(a);
     const api = server();
     const sync = createSync(store, () => "1", api.fetcher);
     api.setOnline(false);
-    store.set(a, true);
+    store.set(a, false);
     await sync.sync({ pull: true });
     expect(sync.getStatus()).toBe("offline");
-    expect(store.getValue(a)).toBe(true);
+    expect(store.getValue(a)).toBe(false);
 
     api.setOnline(true);
     await sync.sync();
-    expect(api.values[a.id]).toBe(true);
+    expect(api.values[a.id]).toBe(false);
     expect(store.getPending()).toEqual({});
     expect(sync.getStatus()).toBe("synced");
   });
 
-  it("sends writes that undo progress first", async () => {
+  it("does not let a pull that started before an upload undo it", async () => {
     const store = createStore(memory());
-    store.set(a, true, 1);
-    store.set(b, true, 2);
-    store.set(b, false, 3);
     const api = server();
-    await createSync(store, () => "1", api.fetcher).sync();
-    expect(api.log).toEqual([
-      "GET /api/players/1",
-      `PUT /api/players/1/progress/${b.id}`,
-      `PUT /api/players/1/progress/${a.id}`,
-    ]);
-  });
-
-  it("sends an import in one request", async () => {
-    const store = createStore(memory());
-    store.importValues(allDone([a, b]) as Record<string, boolean>);
-    const api = server();
-    await createSync(store, () => "1", api.fetcher).sync();
-    expect(api.log).toEqual(["GET /api/players/1", "POST /api/players/1/import"]);
-    expect(store.getPending()).toEqual({});
+    let pulls = 0;
+    const fetcher = (async (path: string, init?: RequestInit) => {
+      if (!path.endsWith("/progress")) return api.fetcher(path, init);
+      if (++pulls > 1) return Response.json({ values: { [a.id]: true } });
+      // An upload lands while the first, now outdated, answer is on its way.
+      store.confirm({ [a.id]: true });
+      return Response.json({ values: {} });
+    }) as typeof fetch;
+    await createSync(store, () => "1", fetcher).sync({ pull: true });
+    expect(pulls).toBe(2);
+    expect(store.getValue(a)).toBe(true);
   });
 
   it("sends nothing until a name is picked", async () => {
-    const store = createStore(memory());
+    const store = proven(a);
     const api = server();
-    store.set(a, true);
+    store.set(a, false);
     const sync = createSync(store, () => "", api.fetcher);
     await sync.sync({ pull: true });
     expect(api.log).toEqual([]);
@@ -132,7 +139,8 @@ describe("sync", () => {
     const sync = createSync(store, () => player, api.fetcher);
     await sync.sync({ pull: true });
     api.setOnline(false);
-    store.set(a, true);
+    store.confirm({ [a.id]: true });
+    store.set(a, false);
     await sync.sync();
 
     api.setOnline(true);
@@ -144,21 +152,21 @@ describe("sync", () => {
   });
 
   it("confirms the player once, not before every edit", async () => {
-    const store = createStore(memory());
+    const store = proven(a, b);
     const api = server();
     const sync = createSync(store, () => "1", api.fetcher);
-    store.set(a, true);
+    store.set(a, false);
     await sync.sync();
-    store.set(b, true);
+    store.set(b, false);
     await sync.sync();
     expect(api.log.filter((l) => l === "GET /api/players/1")).toHaveLength(1);
   });
 
   it("lets unsent edits win over pulled values", () => {
-    const store = createStore(memory());
-    store.set(a, true);
-    store.replaceFromServer({ [a.id]: false, [b.id]: true });
-    expect(store.getValue(a)).toBe(true);
+    const store = proven(a);
+    store.set(a, false);
+    store.replaceFromServer({ [a.id]: true, [b.id]: true });
+    expect(store.getValue(a)).toBe(false);
     expect(store.getValue(b)).toBe(true);
   });
 });
@@ -175,7 +183,7 @@ describe("filters", () => {
     expect(show({ query: "hallowed" })).toEqual([18]);
     expect(show({ query: groupAt(9).children[0].text })).toContain(9);
     expect(show({ status: "complete" })).toEqual([]);
-    for (const t of groupAt(9).children) store.set(t, true);
+    store.confirm(Object.fromEntries(groupAt(9).children.map((t) => [t.id, true])));
     expect(show({ hideFinished: true })).toEqual([18]);
   });
 });

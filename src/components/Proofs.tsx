@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import type { Proof } from "../../shared/proofs";
+import { MAX_NUMBER } from "../../shared/rules";
 import type { Group } from "../../shared/types";
 import { proofs, useBoard } from "../app/context";
 import { shrink } from "../app/proofs";
@@ -13,7 +14,20 @@ const pasteTargets: ((files: File[]) => void)[] = [];
 function AddForm({ group, playerId, onDone }: { group: Group; playerId: number; onDone: () => void }) {
   const { store } = useBoard();
   const [files, setFiles] = useState<File[]>([]);
-  const [picked, setPicked] = useState(() => new Set(group.children.map((t) => t.id)));
+  const boxes = group.children.filter((t) => t.type === "checkbox");
+  // Headings with levels or counts start empty: an image of one level should not
+  // also complete the checkboxes beside it.
+  const [picked, setPicked] = useState(
+    () => new Set(boxes.length === group.children.length ? boxes.map((t) => t.id) : []),
+  );
+  // XP levels and counts the image shows; blank means it does not show that one.
+  const [levels, setLevels] = useState<Record<string, string>>({});
+  const claims = group.children.flatMap((t) => {
+    if (t.type === "checkbox") return picked.has(t.id) ? [t.id] : [];
+    const level = levels[t.id];
+    return level && level !== "0" ? [`${t.id}:${level}`] : [];
+  });
+  const setLevel = (id: string, level: string) => setLevels((now) => ({ ...now, [id]: level }));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const add = useRef((more: File[]) => setFiles((now) => [...now, ...more])).current;
@@ -41,27 +55,23 @@ function AddForm({ group, playerId, onDone }: { group: Group; playerId: number; 
   const save = async () => {
     setBusy(true);
     setMessage("");
-    const taskIds = group.children.filter((t) => picked.has(t.id)).map((t) => t.id);
     let left = files;
     while (left.length) {
-      let error: string | null;
+      let outcome;
       try {
-        error = await proofs.upload(playerId, group.id, taskIds, await shrink(left[0]));
+        outcome = await proofs.upload(playerId, group.id, claims, await shrink(left[0]));
       } catch {
-        error = `Could not read ${left[0].name} as an image`;
+        outcome = { error: `Could not read ${left[0].name} as an image` };
       }
-      if (error) {
+      if ("error" in outcome) {
         // Keep what has not been sent, so Save can be tried again.
         setFiles(left);
-        setMessage(error);
+        setMessage(outcome.error);
         setBusy(false);
         return;
       }
+      store.confirm(outcome.values);
       left = left.slice(1);
-    }
-    // XP levels and the collection log count are still entered by hand.
-    for (const task of group.children) {
-      if (picked.has(task.id) && task.type === "checkbox") store.set(task, true);
     }
     onDone();
   };
@@ -97,29 +107,53 @@ function AddForm({ group, playerId, onDone }: { group: Group; playerId: number; 
           ))}
         </ul>
       )}
-      {group.children.length > 1 && (
+      {(group.children.length > 1 || boxes.length === 0) && (
         <fieldset disabled={busy}>
           <legend>
-            Tasks shown ({picked.size} of {group.children.length})
+            Tasks shown ({claims.length} of {group.children.length})
           </legend>
-          <div className="row">
-            <button type="button" onClick={() => setPicked(new Set(group.children.map((t) => t.id)))}>
-              All
-            </button>
-            <button type="button" onClick={() => setPicked(new Set())}>
-              None
-            </button>
-          </div>
+          {boxes.length > 1 && (
+            <div className="row">
+              <button type="button" onClick={() => setPicked(new Set(boxes.map((t) => t.id)))}>
+                All
+              </button>
+              <button type="button" onClick={() => setPicked(new Set())}>
+                None
+              </button>
+            </div>
+          )}
           {group.children.map((task) => (
             <label key={task.id} className="toggle">
-              <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} />
+              {task.type === "checkbox" && (
+                <input type="checkbox" checked={picked.has(task.id)} onChange={() => toggle(task.id)} />
+              )}
               {task.text}
+              {task.type === "dropdown" && (
+                <select value={levels[task.id] ?? ""} onChange={(e) => setLevel(task.id, e.target.value)}>
+                  <option value="">Not shown</option>
+                  {task.options.slice(1).map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
+              )}
+              {task.type === "number" && (
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={MAX_NUMBER}
+                  step={1}
+                  placeholder="Count shown"
+                  value={levels[task.id] ?? ""}
+                  onChange={(e) => setLevel(task.id, e.target.value)}
+                />
+              )}
             </label>
           ))}
         </fieldset>
       )}
       <div className="row">
-        <button type="button" disabled={busy || !files.length || !picked.size} onClick={() => void save()}>
+        <button type="button" disabled={busy || !files.length || !claims.length} onClick={() => void save()}>
           {busy ? "Uploading…" : "Save proof"}
         </button>
         <button type="button" disabled={busy} onClick={onDone}>
@@ -132,14 +166,17 @@ function AddForm({ group, playerId, onDone }: { group: Group; playerId: number; 
 }
 
 export function Proofs({ group }: { group: Group }) {
-  const { playerId, readOnly } = useBoard();
+  const { store, playerId, readOnly } = useBoard();
   const list = useSyncExternalStore(proofs.subscribe, () => proofs.forGroup(playerId, group.id));
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState("");
 
   const remove = async (proof: Proof) => {
-    if (!window.confirm("Remove this screenshot?")) return;
-    setMessage((await proofs.remove(playerId!, proof.id)) ?? "");
+    if (!window.confirm("Remove this screenshot? Anything only it shows becomes incomplete.")) return;
+    const outcome = await proofs.remove(playerId!, proof.id);
+    if ("error" in outcome) return setMessage(outcome.error);
+    store.confirm(outcome.values);
+    setMessage("");
   };
 
   const covers = (proof: Proof) =>

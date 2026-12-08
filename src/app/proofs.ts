@@ -1,5 +1,9 @@
 /** Proof screenshots: each player's list, uploading and removing. */
 import { MAX_PROOF_BYTES, type Proof } from "../../shared/proofs";
+import type { Value } from "../../shared/types";
+
+/** Progress the server changed along with a screenshot. */
+export type Outcome = { error: string } | { values: Record<string, Value> };
 
 const OFFLINE = "Could not reach the server. Check your connection.";
 const NONE: Proof[] = [];
@@ -45,38 +49,45 @@ export function createProofs(fetcher: typeof fetch = (...args) => fetch(...args)
         // Offline: keep whatever was loaded before.
       }
     },
-    /** Returns an error message, or null once the image is stored. */
+    /** `claims` says what the image shows: a task id, or "id:value". */
     async upload(
       playerId: number,
       groupId: string,
-      taskIds: string[],
+      claims: string[],
       image: Blob,
-    ): Promise<string | null> {
-      const query = new URLSearchParams({ group: groupId, tasks: taskIds.join(",") });
+    ): Promise<Outcome> {
+      const query = new URLSearchParams({
+        group: groupId,
+        tasks: claims.join(","),
+        updatedAt: String(Date.now()),
+      });
       try {
         const response = await fetcher(`/api/players/${playerId}/proofs?${query}`, {
           method: "POST",
           headers: { "content-type": image.type },
           body: image,
         });
-        if (!response.ok) return await errorFrom(response);
-        const proof = (await response.json()) as Proof;
+        if (!response.ok) return { error: await errorFrom(response) };
+        const { values, ...proof } = (await response.json()) as Proof & {
+          values: Record<string, Value>;
+        };
         set(playerId, [...(lists.get(playerId) ?? []), proof]);
-        return null;
+        return { values };
       } catch {
-        return OFFLINE;
+        return { error: OFFLINE };
       }
     },
-    async remove(playerId: number, proofId: number): Promise<string | null> {
+    async remove(playerId: number, proofId: number): Promise<Outcome> {
       try {
         const response = await fetcher(`/api/players/${playerId}/proofs/${proofId}`, {
           method: "DELETE",
         });
-        if (!response.ok) return await errorFrom(response);
+        if (!response.ok) return { error: await errorFrom(response) };
+        const { values } = (await response.json()) as { values: Record<string, Value> };
         set(playerId, (lists.get(playerId) ?? []).filter((p) => p.id !== proofId));
-        return null;
+        return { values };
       } catch {
-        return OFFLINE;
+        return { error: OFFLINE };
       }
     },
   };
