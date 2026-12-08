@@ -1,4 +1,7 @@
+import { ago, ordinal } from "../src/app/format";
+import { fitting } from "../src/app/planner";
 import { describe, expect, it } from "vitest";
+import { buildClaims, initialPicks } from "../src/app/claims";
 import { defaultFilters, visibleGroups } from "../src/app/filters";
 import { createSession } from "../src/app/session";
 import { createStore } from "../src/app/store";
@@ -185,5 +188,50 @@ describe("filters", () => {
     expect(show({ status: "complete" })).toEqual([]);
     store.confirm(Object.fromEntries(groupAt(9).children.map((t) => [t.id, true])));
     expect(show({ hideFinished: true })).toEqual([18]);
+  });
+});
+
+describe("what an upload claims", () => {
+  const boxes = groupAt(9);
+  const [first, second] = boxes.children;
+  const mixed = groupAt(1048); // checkboxes plus the collection log count
+
+  it("starts with the unproven checkboxes, or all once everything is proven", () => {
+    expect(initialPicks(boxes, {}).size).toBe(boxes.children.length);
+    expect(initialPicks(boxes, { [first.id]: true }).has(first.id)).toBe(false);
+    const all = Object.fromEntries(boxes.children.map((t) => [t.id, true]));
+    expect(initialPicks(boxes, all).size).toBe(boxes.children.length);
+  });
+
+  it("starts with just the task asked for", () => {
+    expect([...initialPicks(boxes, {}, second.id)]).toEqual([second.id]);
+  });
+
+  it("starts empty where a heading also holds a count", () => {
+    expect(mixed.children.some((t) => t.type === "number")).toBe(true);
+    expect(initialPicks(mixed, {}).size).toBe(0);
+  });
+
+  it("states levels and counts only when given", () => {
+    const count = taskAt(1058);
+    expect(buildClaims(mixed, new Set(), { [count.id]: "0" })).toEqual([]);
+    expect(buildClaims(mixed, new Set(), { [count.id]: "12" })).toEqual([`${count.id}:12`]);
+  });
+});
+
+describe("planner and wording", () => {
+  const hours: Record<string, number> = { a: 0.5, b: 1, c: 2 };
+
+  it("keeps the shortest tasks that fit the time", () => {
+    expect(fitting(["a", "b", "c"], (id) => hours[id], 3)).toEqual(["a", "b"]);
+    expect(fitting(["a", "b", "c"], (id) => hours[id], 4)).toEqual(["a", "b", "c"]);
+    expect(fitting(["c"], (id) => hours[id], 1)).toEqual([]);
+  });
+
+  it("words places and ages", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21].map(ordinal).join(" ")).toBe("1st 2nd 3rd 4th 11th 12th 13th 21st");
+    expect(ago(0, 30_000)).toBe("just now");
+    expect(ago(0, 60_000)).toBe("1 minute ago");
+    expect(ago(0, 3 * 86_400_000)).toBe("3 days ago");
   });
 });

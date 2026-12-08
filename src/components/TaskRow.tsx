@@ -1,4 +1,4 @@
-import { memo, useId } from "react";
+import { memo, useId, type ReactNode } from "react";
 import { earnedHours, isComplete, rank } from "../../shared/rules";
 import type { Task, Value } from "../../shared/types";
 import { useBoard, useStore } from "../app/context";
@@ -9,6 +9,8 @@ interface Props {
   /** Replaces the row text, for views that need more context. */
   context?: string;
   proofUrl?: string | null;
+  /** Extra controls at the end of the row. */
+  children?: ReactNode;
 }
 
 function Hours({ task }: { task: Task }) {
@@ -20,7 +22,7 @@ function Hours({ task }: { task: Task }) {
   );
 }
 
-export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props) {
+export const TaskRow = memo(function TaskRow({ task, context, proofUrl, children }: Props) {
   const id = useId();
   const { store, readOnly } = useBoard();
   const value = useStore((s) => s.getValue(task));
@@ -85,6 +87,7 @@ export const TaskRow = memo(function TaskRow({ task, context, proofUrl }: Props)
       )}
       <Hours task={task} />
       {proofUrl && <ProofLink url={proofUrl} />}
+      {children}
     </li>
   );
 });

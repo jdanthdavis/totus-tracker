@@ -1,5 +1,4 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { categories } from "../shared/data";
 import { isScoringMode } from "../shared/scoring";
 import type { ScoringMode } from "../shared/types";
 import {
@@ -13,18 +12,20 @@ import {
   type Board,
 } from "./app/context";
 import { defaultFilters, type Filters } from "./app/filters";
-import { CategorySection } from "./components/CategorySection";
-import { Dashboard } from "./components/Dashboard";
 import { Everyone } from "./components/Everyone";
+import { Home } from "./components/Home";
 import { QuickWins, TopGroups } from "./components/RemainingViews";
 import { Settings, SyncBadge } from "./components/Settings";
 import { WhoAreYou } from "./components/WhoAreYou";
+import { Workspace } from "./components/Workspace";
 
 const VIEWS = {
+  home: "Home",
   tracker: "Tracker",
   remaining: "Hours remaining",
   quick: "Quick wins",
-  everyone: "Everyone",
+  everyone: "Standings",
+  settings: "Settings",
 };
 type View = keyof typeof VIEWS;
 
@@ -35,8 +36,10 @@ function loadMode(): ScoringMode {
 
 export function App() {
   const [mode, setMode] = useState(loadMode);
-  const [view, setView] = useState<View>("tracker");
+  const [view, setView] = useState<View>("home");
   const [filters, setFilters] = useState<Filters>(defaultFilters);
+  /** The heading open in the tracker. */
+  const [heading, setHeading] = useState<string | null>(null);
   const deferredQuery = useDeferredValue(filters.query);
   const applied = useMemo(
     () => ({ ...filters, query: deferredQuery }),
@@ -61,9 +64,14 @@ export function App() {
     setView("tracker");
   };
 
+  const openHeading = (id: string) => {
+    setHeading(id);
+    setView("tracker");
+  };
+
   // Fetch the others' latest progress whenever you go to look at it.
   useEffect(() => {
-    if (view === "everyone" || chosen !== null) void session.loadPlayers();
+    if (view === "everyone" || view === "home" || chosen !== null) void session.loadPlayers();
   }, [view, chosen]);
 
   useEffect(() => {
@@ -89,44 +97,42 @@ export function App() {
 
   return (
     <BoardContext.Provider value={board}>
-      <main>
-        <header>
-          <h1>Totus tracker</h1>
+      <header className="topbar">
+        <span className="brand">Totus</span>
+        <nav aria-label="Views">
+          {(Object.keys(VIEWS) as View[]).map((key) => (
+            <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
+              {VIEWS[key]}
+            </button>
+          ))}
+        </nav>
+        <div className="who-am-i">
+          {players && players.length > 0 && (
+            <label className="toggle">
+              Showing
+              <select
+                value={other?.id ?? "mine"}
+                onChange={(e) => setChosen(e.target.value === "mine" ? null : Number(e.target.value))}
+              >
+                {me && <option value="mine">{me.name} (you)</option>}
+                {others.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {board.readOnly && <span className="badge">Read only</span>}
           <SyncBadge />
-        </header>
-        {players && players.length > 0 && (
-          <label className="picker">
-            Showing
-            <select
-              value={other?.id ?? "mine"}
-              onChange={(e) => setChosen(e.target.value === "mine" ? null : Number(e.target.value))}
-            >
-              {me && <option value="mine">{me.name} (you)</option>}
-              {others.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            {board.readOnly && <span className="badge">Read only</span>}
-          </label>
-        )}
+        </div>
+      </header>
+
+      <main className={view === "tracker" ? "wide" : undefined}>
         {!me && <WhoAreYou />}
-        {/* Keyed so open sections and inputs never carry over between players. */}
-        <Dashboard key={`dashboard-${boardKey}`} mode={mode} />
-        <Settings mode={mode} onMode={changeMode} />
-
-      <nav aria-label="Views">
-        {(Object.keys(VIEWS) as View[]).map((key) => (
-          <button key={key} type="button" aria-pressed={view === key} onClick={() => setView(key)}>
-            {VIEWS[key]}
-          </button>
-        ))}
-      </nav>
-
-      {view === "tracker" && (
-        <>
-          <div className="controls">
+        {view === "home" && <Home key={boardKey} mode={mode} onOpen={openHeading} />}
+        {view === "tracker" && (
+          <Workspace key={boardKey} filters={applied} selected={heading} onSelect={setHeading}>
             <input
               type="search"
               placeholder="Search tasks and groups"
@@ -135,13 +141,13 @@ export function App() {
               onChange={(e) => update({ query: e.target.value })}
             />
             <select
-              aria-label="Filter tasks"
+              aria-label="Filter headings"
               value={filters.status}
               onChange={(e) => update({ status: e.target.value as Filters["status"] })}
             >
               <option value="all">All</option>
-              <option value="incomplete">Incomplete</option>
-              <option value="complete">Complete</option>
+              <option value="incomplete">With incomplete tasks</option>
+              <option value="complete">With completed tasks</option>
             </select>
             <label className="toggle">
               <input
@@ -149,7 +155,7 @@ export function App() {
                 checked={filters.sortByRemaining}
                 onChange={(e) => update({ sortByRemaining: e.target.checked })}
               />
-              Sort groups by hours remaining
+              Sort by hours remaining
             </label>
             <label className="toggle">
               <input
@@ -157,20 +163,14 @@ export function App() {
                 checked={filters.hideFinished}
                 onChange={(e) => update({ hideFinished: e.target.checked })}
               />
-              Hide finished groups
+              Hide finished
             </label>
-          </div>
-          <div className="tree" key={boardKey}>
-            {categories.map((category) => (
-              <CategorySection key={category.id} category={category} filters={applied} />
-            ))}
-            <p className="empty">Nothing matches these filters.</p>
-          </div>
-        </>
-      )}
-      {view === "remaining" && <TopGroups key={boardKey} />}
-      {view === "quick" && <QuickWins key={boardKey} />}
-      {view === "everyone" && <Everyone mode={mode} onOpen={open} />}
+          </Workspace>
+        )}
+        {view === "remaining" && <TopGroups key={boardKey} />}
+        {view === "quick" && <QuickWins key={boardKey} />}
+        {view === "everyone" && <Everyone mode={mode} onOpen={open} />}
+        {view === "settings" && <Settings mode={mode} onMode={changeMode} />}
       </main>
     </BoardContext.Provider>
   );
