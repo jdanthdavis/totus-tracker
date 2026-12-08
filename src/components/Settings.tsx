@@ -57,8 +57,8 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
   };
 
   return (
-    <details className="settings">
-      <summary>Settings and export</summary>
+    <section className="card settings">
+      <h1>Settings and export</h1>
       <label>
         Points calculation
         <select
@@ -97,6 +97,6 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
         </>
       )}
       {message && <p role="status">{message}</p>}
-    </details>
+    </section>
   );
 }

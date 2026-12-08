@@ -78,6 +78,13 @@ The cache belongs to one player and is cleared when a different one is picked.
 Removed players are only flagged, so ids are never reused. The app does not work
 offline, by choice; `public/sw.js` only removes the service worker it once had.
 
+**Screens.** `Home.tsx` is the landing page. The tracker is `Workspace.tsx`:
+headings, tasks and upload side by side. "Standings" is `Everyone.tsx`. Upload
+state is shared through `components/upload.tsx`; `Proofs.tsx` is the compact form
+used by "Hours remaining" and "Quick wins". The look is dark only, with tokens at
+the top of `styles.css`. Fonts are bundled: never load them (or anything else) from
+another host, which could pass on the private site address.
+
 **Proofs** (`worker/proofs.ts`, `src/app/proofs.ts`). Uploading is the only way
 progress goes up: the server stores the image in R2, records what it shows in
 `proofs.proven` and writes the progress itself. Removing one hides it and takes
@@ -166,8 +173,8 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
    phone-sized windows, have been tested.
 2. **Confirm the scoring default** with the group. "By finished groups" matches the
    sheet's own TASKS counter.
-3. **Not decided:** a cap on total image storage (the R2 free tier is 10 GB),
-   protecting `main` on GitHub, and a way to upload from "Quick wins".
+3. **Not decided:** a cap on total image storage (the R2 free tier is 10 GB) and
+   protecting `main` on GitHub.
 
 Optional ideas, not requested:
 

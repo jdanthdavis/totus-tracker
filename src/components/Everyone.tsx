@@ -1,9 +1,12 @@
+/** Group standings: a ranked card per player and a shaded category grid. */
 import { categories, tasks } from "../../shared/data";
-import { categoryPoints, formatPoints, fraction } from "../../shared/scoring";
+import { formatPoints, fraction } from "../../shared/scoring";
 import type { ScoringMode } from "../../shared/types";
 import { myStore, useMe, useMine, usePlayers } from "../app/context";
-import { number, percent } from "../app/format";
+import { number, ordinal, percent } from "../app/format";
 import { totals } from "../app/totals";
+
+const shade = (share: number) => (share >= 0.55 ? "h3" : share >= 0.35 ? "h2" : share >= 0.15 ? "h1" : "h0");
 
 export function Everyone({ mode, onOpen }: { mode: ScoringMode; onOpen: (id: number) => void }) {
   const me = useMe();
@@ -14,72 +17,66 @@ export function Everyone({ mode, onOpen }: { mode: ScoringMode; onOpen: (id: num
   if (!players) return <p className="empty">Could not load the other players yet.</p>;
   if (!players.length) return <p className="empty">No players yet.</p>;
 
-  const columns = players.map((player) => ({
-    ...player,
-    store: player.id === me?.id ? myStore : player.store,
-  }));
-  const rows = columns.map((c) => totals(c.store, mode));
+  const ranked = players
+    .map((player) => {
+      const store = player.id === me?.id ? myStore : player.store;
+      return { ...player, store, ...totals(store, mode) };
+    })
+    .sort((a, b) => b.points - a.points || a.id - b.id);
+  const place = (points: number) => ranked.filter((p) => p.points > points).length + 1;
 
   return (
-    <div className="compare">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr-only">Measure</span>
-            </th>
-            {columns.map((c) => (
-              <th key={c.id} scope="col">
-                <button type="button" onClick={() => onOpen(c.id)}>
-                  {c.name}
-                </button>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">Points / 100</th>
-            {rows.map((r, i) => (
-              <td key={columns[i].id}>{formatPoints(r.points)}</td>
-            ))}
-          </tr>
-          <tr>
-            <th scope="row">Groups finished</th>
-            {rows.map((r, i) => (
-              <td key={columns[i].id}>{r.finished}</td>
-            ))}
-          </tr>
-          <tr>
-            <th scope="row">Tasks complete</th>
-            {rows.map((r, i) => (
-              <td key={columns[i].id}>{percent(r.done / tasks.length)}</td>
-            ))}
-          </tr>
-          <tr>
-            <th scope="row">Hours completed</th>
-            {rows.map((r, i) => (
-              <td key={columns[i].id}>{number(r.hours)}</td>
-            ))}
-          </tr>
-          {categories.map((category) => (
-            <tr key={category.id}>
-              <th scope="row">{category.name}</th>
-              {columns.map((c) => {
-                const stats = c.store.getCategoryStats(category);
-                return (
-                  <td key={c.id}>
-                    {percent(fraction(stats, mode))}
-                    <small>
-                      {formatPoints(categoryPoints(category.points, stats, mode))}/{category.points}
-                    </small>
-                  </td>
-                );
-              })}
+    <>
+      <h1>Group standings</h1>
+      <section className="places">
+        {ranked.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className={`place${p.points > 0 && place(p.points) === 1 ? " first" : ""}`}
+            onClick={() => onOpen(p.id)}
+          >
+            <span className="note">{ordinal(place(p.points))}</span>
+            <strong>{p.name}</strong>
+            <span className="points">{formatPoints(p.points)}</span>
+            <span className="note">
+              {p.finished} headings · {percent(p.done / tasks.length)} of tasks · {number(p.hours)} h
+            </span>
+          </button>
+        ))}
+      </section>
+      <section className="card compare">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Category</th>
+              {ranked.map((p) => (
+                <th key={p.id} scope="col">
+                  {p.name}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {categories.map((category) => (
+              <tr key={category.id}>
+                <th scope="row" className="upper">
+                  {category.name}
+                </th>
+                {ranked.map((p) => {
+                  const share = fraction(p.store.getCategoryStats(category), mode);
+                  return (
+                    <td key={p.id}>
+                      <span className={`heat ${shade(share)}`}>{percent(share)}</span>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <p className="note">Brighter cells are further along. Pick a player to view their list.</p>
+    </>
   );
 }

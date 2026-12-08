@@ -225,7 +225,7 @@ Totus". The workbook has no formula for those and the app does not compute them.
 - Hour formulas are kept as written, including these with no effect today
   because the rows involved are 0 hours: rows 32 and 114 are a plain 0, row 210
   omits rows 211 and 212, and row 868 omits row 883 from its partial sum.
-- "Quick wins" hides 0-hour tasks until you tick the box to include them.
+- "Quick wins" leaves 0-hour tasks out of the time budgets; under "Everything", tick the box to include them.
 
 ### Left out
 
