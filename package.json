@@ -9,7 +9,7 @@
     "db:migrate:local": "wrangler d1 migrations apply totus-tracker-db --local",
     "build": "npm run typecheck && vite build",
     "preview": "npm run build && wrangler dev --port 8787",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.worker.json && tsc -p tsconfig.test.json",
     "test": "vitest run",
     "players": "node scripts/players.mjs",
     "extract": "node scripts/extract.mjs"

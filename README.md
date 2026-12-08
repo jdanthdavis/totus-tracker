@@ -129,15 +129,15 @@ has to approve it.
   whole.
 - Removing hides a screenshot and keeps the image. Removing a player with the
   command above deletes their images for good.
-- Uploading needs a connection, and screenshots are not available offline or
-  included in JSON exports. Exports cannot be loaded back.
+- Uploading needs a connection, and screenshots are not included in
+  JSON exports. Exports cannot be loaded back.
 - D1 Time Travel does not restore images.
 
-## Offline behavior
+## Lost connection
 
-Lists can be viewed offline from the cache, and taking progress away is queued
-and sent when the connection returns. Completing anything needs a connection. A
-service worker lets the built app open offline.
+The app needs a connection to load. If it drops while the page is open, taking
+progress away is queued in the browser and sent when it returns. Completing
+anything needs a connection.
 
 ## Discord
 
