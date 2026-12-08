@@ -1,4 +1,5 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { createProofs } from "./proofs";
 import { createSession, ME_KEY, PLAYER_KEY } from "./session";
 import { createStore, CACHE_KEY, type Store } from "./store";
 import { createSync } from "./sync";
@@ -8,6 +9,7 @@ export const SETTINGS_KEY = "totus.settings.v1";
 /** This browser's own list. */
 export const myStore = createStore(localStorage);
 export const session = createSession(localStorage);
+export const proofs = createProofs();
 export const sync = createSync(
   myStore,
   () => localStorage.getItem(PLAYER_KEY) ?? "",
@@ -19,8 +21,10 @@ export const sync = createSync(
 export interface Board {
   store: Store;
   readOnly: boolean;
+  /** Whose list it is; null before anyone is chosen. */
+  playerId: number | null;
 }
-export const BoardContext = createContext<Board>({ store: myStore, readOnly: true });
+export const BoardContext = createContext<Board>({ store: myStore, readOnly: true, playerId: null });
 export const useBoard = () => useContext(BoardContext);
 
 /** Selectors must return primitives or cached objects. */

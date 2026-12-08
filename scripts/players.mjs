@@ -6,7 +6,7 @@
  *   npm run players -- list --remote
  *   npm run players -- add NAME --remote
  *   npm run players -- rename OLD NEW --remote
- *   npm run players -- remove NAME --remote     deletes their progress
+ *   npm run players -- remove NAME --remote     deletes progress and screenshots
  *
  * Quote names that contain spaces. Use --local for the development database.
  */
@@ -14,6 +14,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const DATABASE = "totus-tracker-db";
+const BUCKET = "totus-tracker-proofs";
 // Run Wrangler with Node directly: on Windows "npx" is a .cmd file, which
 // execFileSync cannot start without a shell.
 const WRANGLER = fileURLToPath(new URL("../node_modules/wrangler/bin/wrangler.js", import.meta.url));
@@ -51,6 +52,19 @@ function query(sql) {
   return JSON.parse(output.slice(output.indexOf("["))).at(-1).results;
 }
 
+function deleteImage(key) {
+  try {
+    execFileSync(
+      process.execPath,
+      [WRANGLER, "r2", "object", "delete", `${BUCKET}/${key}`, target],
+      { stdio: ["ignore", "ignore", "inherit"] },
+    );
+  } catch {
+    // Rows are kept until every image is gone, so running this again finishes.
+    fail("Could not delete a screenshot. Nothing else was removed; try again.");
+  }
+}
+
 const find = (name) =>
   query(`SELECT id, name FROM profiles WHERE removed = 0 AND lower(name) = lower('${name}')`)[0];
 const existing = (name) => find(name) ?? fail(`No player called "${name}".`);
@@ -78,12 +92,15 @@ if (command === "list") {
 } else if (command === "remove") {
   expect(1);
   const player = existing(names[0]);
+  const images = query(`SELECT object_key FROM proofs WHERE profile_id = ${player.id}`);
+  for (const { object_key } of images) deleteImage(object_key);
   query(
-    `DELETE FROM progress WHERE profile_id = ${player.id};
+    `DELETE FROM proofs WHERE profile_id = ${player.id};
+     DELETE FROM progress WHERE profile_id = ${player.id};
      DELETE FROM events WHERE profile_id = ${player.id};
      UPDATE profiles SET removed = 1 WHERE id = ${player.id};`,
   );
-  console.log(`Removed ${player.name} and their progress.`);
+  console.log(`Removed ${player.name} with their progress and screenshots.`);
 } else {
   fail("Commands: list, add NAME, rename OLD NEW, remove NAME");
 }

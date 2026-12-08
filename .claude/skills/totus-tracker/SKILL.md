@@ -18,8 +18,8 @@ this is the working context. Written 2026-12-08, so check it against the code.
   Work on a branch and open a pull request. Do not push to `main` directly.
 - Ask before deploying by hand or writing to the Cloudflare account (remote D1,
   secrets, `players ... --remote` changes). The account holds other projects:
-  touch only `totus-tracker` and `totus-tracker-db`, and say so before creating
-  anything that could clash.
+  touch only `totus-tracker`, `totus-tracker-db` and `totus-tracker-proofs`, and
+  say so before creating anything that could clash.
 - Do not invent or edit task text or hours. They must match the spreadsheet.
 
 ## Decisions already made by the owner
@@ -34,6 +34,8 @@ Do not reopen these unless asked.
   toggles. The original author's formula is unknown.
 - The broken sparklines in the sheet and their target numbers are not used.
 - Discord posts for groups and categories only, never single tasks.
+- Completion is to require an uploaded screenshot (not enforced yet, see TODO).
+  One screenshot can cover several tasks. No approval step. Screenshots only.
 
 ## Layout
 
@@ -73,9 +75,13 @@ The cache belongs to one player and is cleared when a different one is picked.
 Removed players are only flagged, so ids are never reused. A service worker lets
 the built app open offline.
 
+**Proofs** (`worker/proofs.ts`, `src/app/proofs.ts`). Images live in R2, rows in
+the `proofs` table. Removing one only hides it. See the README for limits.
+
 **API.** `GET/POST /api/players`; `GET/PUT /api/players/:id`;
-`/api/players/:id/progress[/:taskId]`, `/export`, `/import`. Writes must be
-`application/json`, which blocks forged cross-site requests. There is no
+`/api/players/:id/progress[/:taskId]`, `/export`, `/import`,
+`/proofs[/:proofId]`; `GET /api/proofs/:proofId` for the image. Writes must be
+`application/json` (or an image type for uploads), which blocks forged cross-site requests. There is no
 whole-state overwrite. An unknown or removed player returns 410.
 
 **Discord.** Posts need all of: `DISCORD_ENABLED` is `"true"` in
@@ -147,6 +153,11 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
 
 ## TODO
 
+0. **Require proof.** Once the owner has tried uploading: no manual ticks (XP and
+   collection log values need a screenshot to go up), unticking stays free,
+   removing a task's only screenshot makes it incomplete, remove JSON import, and
+   wipe `progress` and `events` by migration (keep players). The owner said the
+   production data was test data on 2026-12-08; confirm again before merging.
 1. **Discord setup.** Off today. First the owner decides what pings:
    - a. every finished group and category (what the code does now)
    - b. categories plus every 10 groups finished (Claude's suggestion, quieter)
