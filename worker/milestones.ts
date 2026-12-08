@@ -2,7 +2,7 @@ import { categories, categoryOfGroup } from "../shared/data";
 import { categoryStats, groupStats, isCategoryComplete } from "../shared/rules";
 import { categoryPoints, formatPoints, isScoringMode } from "../shared/scoring";
 import type { Group, Values } from "../shared/types";
-import { announce, type Announcement } from "./discord";
+import { announce, escapeMarkdown, type Announcement, type Screenshot } from "./discord";
 
 export interface DiscordEnv {
   TOTUS_DB: D1Database;
@@ -39,16 +39,21 @@ function totalPoints(values: Values, env: DiscordEnv): string {
   return formatPoints(total);
 }
 
-/** Records a newly finished group or category, and posts it if wanted. */
+/**
+ * Records a newly finished group or category, and posts it if wanted, with the
+ * screenshot that finished it.
+ */
 export async function recordMilestones(
   env: DiscordEnv,
   ctx: ExecutionContext,
   player: { id: number; name: string; announce: boolean },
   group: Group,
   values: Values,
+  screenshot: Screenshot,
 ): Promise<void> {
   const db = env.TOTUS_DB;
   const category = categoryOfGroup.get(group.id)!;
+  const who = `**${escapeMarkdown(player.name)}**`;
   const found: Announcement[] = [];
 
   if (groupStats(group, values).finished) {
@@ -56,7 +61,7 @@ export async function recordMilestones(
     if (eventId !== null) {
       found.push({
         eventId,
-        content: `**${player.name}** finished a group: ${group.title}\nCategory: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
+        content: `${who} finished a group: ${escapeMarkdown(group.title)}\nCategory: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
       });
     }
   }
@@ -65,13 +70,15 @@ export async function recordMilestones(
     if (eventId !== null) {
       found.push({
         eventId,
-        content: `**${player.name}** completed a category: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
+        content: `${who} completed a category: ${category.name}\nPoints: ${totalPoints(values, env)}/100`,
       });
     }
   }
 
   const posting = env.DISCORD_ENABLED === "true" && player.announce;
   if (found.length && posting && env.DISCORD_WEBHOOK_URL) {
+    // Once is enough when one upload finishes a group and its category.
+    found[0].screenshot = screenshot;
     ctx.waitUntil(announce(db, env.DISCORD_WEBHOOK_URL, found));
   }
 }

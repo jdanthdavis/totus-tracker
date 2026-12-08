@@ -85,7 +85,8 @@ export function Settings({ mode, onMode }: { mode: ScoringMode; onMode: (m: Scor
               checked={me.announce}
               onChange={(e) => void announce(e.target.checked)}
             />
-            Post my milestones to Discord (leave off while adding what you have already done)
+            Post my finished groups and categories to Discord, with the screenshot (leave off while
+            adding what you have already done)
           </label>
           <div className="row">
             <span>You are {me.name}.</span>

@@ -1,15 +1,33 @@
+import type { ProofType } from "../shared/proofs";
+
+export interface Screenshot {
+  bytes: Uint8Array;
+  type: ProofType;
+}
+
 export interface Announcement {
   eventId: number;
   content: string;
+  screenshot?: Screenshot;
 }
 
-async function send(url: string, content: string): Promise<boolean> {
-  const request = () =>
-    fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
-    });
+/** Stops a name or title being read as formatting, such as a_b becoming italic. */
+export const escapeMarkdown = (text: string) => text.replace(/[\\*_~`|>]/g, "\\$&");
+
+/** A file has to be sent as a form, with the message beside it. */
+function body({ content, screenshot }: Announcement): RequestInit {
+  const message = JSON.stringify({ content, allowed_mentions: { parse: [] } });
+  if (!screenshot) return { headers: { "content-type": "application/json" }, body: message };
+  const form = new FormData();
+  form.set("payload_json", message);
+  const extension = screenshot.type.split("/")[1];
+  const file = new Blob([screenshot.bytes], { type: screenshot.type });
+  form.set("files[0]", file, `proof.${extension}`);
+  return { body: form };
+}
+
+async function send(url: string, announcement: Announcement): Promise<boolean> {
+  const request = () => fetch(url, { method: "POST", ...body(announcement) });
   let response = await request();
   if (response.status === 429) {
     const wait = Math.min(Number(response.headers.get("retry-after")) || 1, 10);
@@ -24,10 +42,11 @@ async function send(url: string, content: string): Promise<boolean> {
  * the same thing again can announce it. The webhook URL is never logged.
  */
 export async function announce(db: D1Database, url: string, list: Announcement[]): Promise<void> {
-  for (const { eventId, content } of list) {
+  for (const announcement of list) {
+    const { eventId } = announcement;
     let delivered = false;
     try {
-      delivered = await send(url, content);
+      delivered = await send(url, announcement);
     } catch {
       delivered = false;
     }

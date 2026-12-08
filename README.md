@@ -145,6 +145,9 @@ The Worker posts when a group (or standalone item) becomes finished and when
 every group in a category is finished, never for single tasks. It uses the same
 rules module as the browser (`shared/rules.ts`).
 
+- The post carries the screenshot that finished it. A save with several images
+  attaches the first. Removing a screenshot in the app does not remove it from
+  Discord.
 - Messages name the player. A player's posts are off until they turn them on.
 - Each transition is recorded once per player in `events`. Unchecking and rechecking does
   not post again.
