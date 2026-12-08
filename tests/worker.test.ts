@@ -4,13 +4,14 @@ import { makeBackup } from "../shared/transfer";
 import type { Task, Value } from "../shared/types";
 import worker, { type Env } from "../worker/index";
 import { createD1 } from "./d1";
-import { done, fakeBucket, groupAt, proofRequest, taskAt } from "./helpers";
+import { done, fakeBucket, PNG, groupAt, proofRequest, taskAt } from "./helpers";
 
 const WEBHOOK = "https://discord.invalid/api/webhooks/test";
 
 let d1: ReturnType<typeof createD1>;
 let env: Env;
 let posts: string[];
+let files: (File | null)[];
 let discordStatus: number;
 let background: Promise<unknown>[];
 
@@ -27,11 +28,18 @@ beforeEach(() => {
   d1.query("UPDATE profiles SET name = 'Alice', announce = 1");
   d1.query("INSERT INTO profiles (id, name, created_at) VALUES (2, 'Bob', 0)");
   posts = [];
+  files = [];
   discordStatus = 204;
   background = [];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     expect(url).toBe(WEBHOOK);
-    if (discordStatus < 300) posts.push(JSON.parse(String(init.body)).content);
+    if (discordStatus < 300) {
+      const form = init.body instanceof FormData ? init.body : null;
+      const message = String(form ? form.get("payload_json") : init.body);
+      expect(JSON.parse(message).allowed_mentions).toEqual({ parse: [] });
+      posts.push(JSON.parse(message).content);
+      files.push((form?.get("files[0]") as File | undefined) ?? null);
+    }
     return new Response(null, { status: discordStatus });
   });
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -243,11 +251,26 @@ describe("Discord", () => {
     ]);
   });
 
+  it("attaches the screenshot that finished the group", async () => {
+    await finish(group.children);
+    expect(files).toHaveLength(1);
+    expect(files[0]!.name).toBe("proof.png");
+    expect(files[0]!.type).toBe("image/png");
+    expect(new Uint8Array(await files[0]!.arrayBuffer())).toEqual(PNG);
+  });
+
+  it("keeps a name from being read as formatting", async () => {
+    d1.query("UPDATE profiles SET name = '_Al_' WHERE id = 1");
+    await finish(group.children);
+    expect(posts[0]).toContain(String.raw`**\_Al\_**`);
+  });
+
   it("posts when a category reaches 100%", async () => {
     const log = categories.find((c) => c.name === "collection log entries")!;
     await finish(log.groups.flatMap((g) => g.children));
     expect(posts).toHaveLength(2);
     expect(posts[1]).toContain("completed a category: collection log entries");
+    expect(files.map(Boolean)).toEqual([true, false]);
   });
 
   it("records but does not post while disabled, including later", async () => {

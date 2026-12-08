@@ -33,7 +33,9 @@ Do not reopen these unless asked.
 - Default scoring is by task count, with "by hours" and "by finished groups" as
   toggles. The original author's formula is unknown.
 - The broken sparklines in the sheet and their target numbers are not used.
-- Discord posts for groups and categories only, never single tasks.
+- Discord posts every finished group and category, never single tasks. Standalone
+  items count as groups. Posts carry the screenshot that finished them, and the
+  points total is by task count.
 - Completing anything requires an uploaded screenshot. One screenshot can cover
   several tasks. No approval step. Screenshots only.
 
@@ -156,16 +158,10 @@ to an earlier time: `npx wrangler d1 time-travel restore totus-tracker-db
 
 ## TODO
 
-1. **Discord setup.** Off today. First the owner decides what pings:
-   - a. every finished group and category (what the code does now)
-   - b. categories plus every 10 groups finished (Claude's suggestion, quieter)
-   - c. a hand-picked list, such as max cape
-
-   Option b or c needs a code change and tests; `events.kind` has a CHECK
-   constraint, so a new kind needs a migration. Then the owner creates a webhook
-   and runs `npx wrangler secret put DISCORD_WEBHOOK_URL` themselves, a pull
-   request sets `DISCORD_ENABLED` to `"true"`, and each player turns posts on
-   after adding their existing progress.
+1. **Switch Discord on.** The owner has set the `DISCORD_WEBHOOK_URL` secret. A
+   pull request sets `DISCORD_ENABLED` to `"true"`, then each player turns posts on
+   after adding their existing progress. To test locally, `.dev.vars` needs
+   `DISCORD_ENABLED=true` and a test webhook.
 2. **Try it on a real phone and Safari.** Only desktop Chrome, including
    phone-sized windows, has been tested.
 3. **Confirm the scoring default** with the group. "By finished groups" matches the

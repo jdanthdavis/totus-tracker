@@ -5,6 +5,7 @@ import {
   PROOF_TYPES,
   sniffImage,
   type Proof,
+  type ProofType,
 } from "../shared/proofs";
 import { isValidValue, rank, valueOf } from "../shared/rules";
 import type { Group, Value } from "../shared/types";
@@ -121,7 +122,8 @@ export async function addProof(
     }
   }
   await saveValues(db, playerId, changed, editTime(Number(query.get("updatedAt"))));
-  await recordMilestones(env, ctx, player, group, { ...values, ...changed });
+  const screenshot = { bytes, type: type as ProofType };
+  await recordMilestones(env, ctx, player, group, { ...values, ...changed }, screenshot);
 
   const proof: Proof = { id: row.id, groupId: group.id, taskIds, createdAt };
   return json({ ...proof, values: changed }, 201);
