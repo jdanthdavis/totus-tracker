@@ -15,7 +15,7 @@ const pasteTargets: ((files: File[]) => void)[] = [];
 export function useUpload(group: Group, only?: string) {
   const { store, playerId } = useBoard();
   const [files, setFiles] = useState<File[]>([]);
-  const [picked, setPicked] = useState(() => initialPicks(group, store.getValues(), only));
+  const [picked, setPicked] = useState(() => initialPicks(group, only));
   // XP levels and counts the image shows; blank means it does not show that one.
   const [levels, setLevels] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);

@@ -12,9 +12,11 @@ export const useProofs = (group: Group) => {
 
 /** A whole upload in one block: drop zone, task picker and Save. */
 export function AddForm({ group, only, onDone }: { group: Group; only?: string; onDone: () => void }) {
-  const upload = useUpload(group, only);
-  const { picked, claims, busy } = upload;
   const boxes = group.children.filter((t) => t.type === "checkbox");
+  // A lone checkbox has no picker below: "Add proof" already said which task.
+  const lone = group.children.length === 1 ? boxes[0]?.id : undefined;
+  const upload = useUpload(group, only ?? lone);
+  const { picked, claims, busy } = upload;
 
   return (
     <div className="proof-form">
@@ -52,7 +54,7 @@ export function AddForm({ group, only, onDone }: { group: Group; only?: string; 
           disabled={!upload.ready}
           onClick={() => void upload.save().then((saved) => saved && onDone())}
         >
-          {busy ? "Uploading…" : "Save proof"}
+          {busy ? "Uploading…" : claims.length ? "Save proof" : "Pick a task first"}
         </button>
         <button type="button" disabled={busy} onClick={onDone}>
           Cancel

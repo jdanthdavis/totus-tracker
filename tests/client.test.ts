@@ -193,23 +193,16 @@ describe("filters", () => {
 
 describe("what an upload claims", () => {
   const boxes = groupAt(9);
-  const [first, second] = boxes.children;
+  const [, second] = boxes.children;
   const mixed = groupAt(1048); // checkboxes plus the collection log count
 
-  it("starts with the unproven checkboxes, or all once everything is proven", () => {
-    expect(initialPicks(boxes, {}).size).toBe(boxes.children.length);
-    expect(initialPicks(boxes, { [first.id]: true }).has(first.id)).toBe(false);
-    const all = Object.fromEntries(boxes.children.map((t) => [t.id, true]));
-    expect(initialPicks(boxes, all).size).toBe(boxes.children.length);
+  it("starts with nothing picked", () => {
+    expect(initialPicks(boxes).size).toBe(0);
+    expect(initialPicks(mixed).size).toBe(0);
   });
 
   it("starts with just the task asked for", () => {
-    expect([...initialPicks(boxes, {}, second.id)]).toEqual([second.id]);
-  });
-
-  it("starts empty where a heading also holds a count", () => {
-    expect(mixed.children.some((t) => t.type === "number")).toBe(true);
-    expect(initialPicks(mixed, {}).size).toBe(0);
+    expect([...initialPicks(boxes, second.id)]).toEqual([second.id]);
   });
 
   it("states levels and counts only when given", () => {
