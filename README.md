@@ -27,19 +27,31 @@ npm run typecheck
 
 ## Deploying
 
-To ship a change:
+`.github/workflows/deploy.yml` tests every pull request to `main`. A push to
+`main` runs the tests, applies new database migrations, then deploys. It can also
+be run by hand from the Actions tab.
 
-```sh
-npx wrangler d1 migrations apply totus-tracker-db --remote   # only for new migrations
-npm run build && npx wrangler deploy
-npx wrangler secret put DISCORD_WEBHOOK_URL                  # optional, prompts for it
-```
+It needs two repository secrets (Settings, then Secrets and variables, Actions):
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN`, limited to your account with Workers Scripts: Edit,
+  D1: Edit and Account Settings: Read
+
+Turn off Cloudflare's own Git builds for the Worker, or every push deploys twice.
+
+Migrations run just before the new code goes live, so each one should be safe for
+the version already running. If the deploy step fails, the migration stays
+applied.
+
+The Discord webhook is a Worker secret, set once from your machine with
+`npx wrangler secret put DISCORD_WEBHOOK_URL`.
 
 Names used: Worker `totus-tracker`, D1 database `totus-tracker-db`, bindings
 `TOTUS_DB` and `ASSETS`.
 
 To turn Discord on, set `DISCORD_ENABLED` to `"true"` in `wrangler.jsonc` and
-deploy. Each player also turns on their own posts under "Settings and backup".
+merge to `main`. Each player also turns on their own posts under "Settings and
+backup".
 
 ## Players
 
